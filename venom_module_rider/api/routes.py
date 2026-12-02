@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import os
 import re
@@ -68,7 +69,6 @@ async def lifespan(app):
         engines = DemoEngines(app)
     compute = getattr(app.state, "rider_compute", None) or ComputeService(engines)
     app.state.rider_compute = compute
-    import asyncio
     import sqlite3
 
     from ..samples_registry import SamplesRegistry, default_root
@@ -110,20 +110,7 @@ async def lifespan(app):
     from ..analysis_startup import AnalysisStartup
 
     analysis_startup = AnalysisStartup(app, samples) if samples is not None else None
-    from venom_core.config import SETTINGS
-
-    presence_task = None
-    app.state.rider_presence_reactions = None
-    if (
-        getattr(SETTINGS, "AGENT_PERSONALITY_PRESENCE", "off")
-        in {"face", "face_and_voice"}
-        and getattr(SETTINGS, "AGENT_PERSONALITY_STYLE", "off") != "off"
-    ):
-        from ..presence_reactions import PresenceReactions
-
-        reactions = PresenceReactions(service, compute=compute)
-        app.state.rider_presence_reactions = reactions
-        presence_task = asyncio.create_task(reactions.run())
+    presence_task = _start_presence_reactions(app, service, compute)
     try:
         yield
     finally:
@@ -142,6 +129,24 @@ async def lifespan(app):
         await app.state.rider_vision.close()
         await compute.close()
         await service.close()
+
+
+def _start_presence_reactions(app, service, compute) -> asyncio.Task | None:
+    from venom_core.config import SETTINGS
+
+    app.state.rider_presence_reactions = None
+    if (
+        getattr(SETTINGS, "AGENT_PERSONALITY_PRESENCE", "off")
+        not in {"face", "face_and_voice"}
+        or getattr(SETTINGS, "AGENT_PERSONALITY_STYLE", "off") == "off"
+    ):
+        return None
+
+    from ..presence_reactions import PresenceReactions
+
+    reactions = PresenceReactions(service, compute=compute)
+    app.state.rider_presence_reactions = reactions
+    return asyncio.create_task(reactions.run())
 
 
 async def guard(request: Request):

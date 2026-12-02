@@ -269,25 +269,19 @@ class PresenceReactions:
                     or current_personality().revision != profile_revision
                     or (self.compute is not None and self.compute.voice_busy(device_id))
                 ):
-                    task.cancel()
-                    await asyncio.gather(task, return_exceptions=True)
                     return "presence_voice_skipped"
-            result = await task
-            confirmed = result.get("data", {}).get("state") == "played"
+            if task.cancelled():
+                return "presence_voice_skipped"
+            confirmed = task.result().get("data", {}).get("state") == "played"
             return (
                 "presence_voice_played" if confirmed else "presence_voice_unavailable"
             )
-        except asyncio.CancelledError:
-            current = asyncio.current_task()
-            if current is None or current.cancelling():
-                raise
-            return "presence_voice_skipped"
         finally:
             if not task.done():
                 task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
             domain.operations.discard(task)
             if not confirmed:
+                await asyncio.gather(task, return_exceptions=True)
                 await cancel_playback(client, playback_id)
 
     async def run(self):

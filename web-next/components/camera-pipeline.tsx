@@ -40,9 +40,9 @@ export function CameraPipelineControls({ client, t }: { client: RiderClient; t: 
     </div>
     <p className={styles.small}>{t("pipeline.piAuthority")} · r{status.revision} · {t("pipeline.stages")}: {stages.join(", ") || "—"}</p>
     {status.profile.analysis_location === "local" && <p className={styles.hint}>{t("pipeline.localHint")}</p>}
-    {status.presence_reaction && <p className={styles.small} role="status">
+    {status.presence_reaction && <p className={styles.small}><output>
       {t("pipeline.presence.label")} · {t(presenceLabels[status.presence_reaction] ?? "pipeline.presence.unavailable")}
-    </p>}
+    </output></p>}
     {pipeline.error && <p className={styles.hint} role="alert">{t("pipeline.failure")} · <code>{pipeline.error}</code></p>}
   </div>;
 }

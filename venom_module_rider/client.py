@@ -20,6 +20,7 @@ from .transport_cleanup import finish_native_cleanup
 
 NAVIGATION_CONTRACT = "rider.navigation_loop"
 SAFETY_CONTRACT = "rider.safety"
+AUDIO_CONTRACT = "rider.audio"
 VOICE_PLAYBACK_PATH = "/api/voice/playback"
 PRESENCE_PLAYBACK_PATH = VOICE_PLAYBACK_PATH + "/presence"
 NAVIGATION_TRIAL_PATH = "/api/navigation/trial"
@@ -84,9 +85,9 @@ def expected_contract(path: str):
         "/api/control/agent/state": (SAFETY_CONTRACT, 1),
         "/api/control/agent/pulse": (SAFETY_CONTRACT, 1),
         "/api/stop": (SAFETY_CONTRACT, 1),
-        VOICE_PLAYBACK_PATH: ("rider.audio", 1),
-        PRESENCE_PLAYBACK_PATH: ("rider.audio", 1),
-        "/api/voice/playback/cancel": ("rider.audio", 1),
+        VOICE_PLAYBACK_PATH: (AUDIO_CONTRACT, 1),
+        PRESENCE_PLAYBACK_PATH: (AUDIO_CONTRACT, 1),
+        "/api/voice/playback/cancel": (AUDIO_CONTRACT, 1),
         "/api/control": (SAFETY_CONTRACT, 1),
         "/api/safety": (SAFETY_CONTRACT, 1),
         "/api/motion/queue": (SAFETY_CONTRACT, 1),

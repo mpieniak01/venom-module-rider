@@ -1010,7 +1010,9 @@ async def test_presence_speech_has_one_delivery_and_yields_to_voice_turn(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("interrupt", ["select_another_pi", "voice_turn"])
+@pytest.mark.parametrize(
+    "interrupt", ["select_another_pi", "voice_turn", "transport_cancelled", "shutdown"]
+)
 async def test_presence_playback_cancels_the_original_id(monkeypatch, interrupt):
     import asyncio
     from types import SimpleNamespace
@@ -1049,11 +1051,18 @@ async def test_presence_playback_cancels_the_original_id(monkeypatch, interrupt)
         reactions._play(("previous", 1), sample, b"example", profile.revision)
     )
     await asyncio.wait_for(accepted.wait(), timeout=1)
-    if interrupt == "voice_turn":
-        busy.return_value = True
+    if interrupt == "shutdown":
+        work.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(work, timeout=1)
     else:
-        domain.switching = True
-    assert await asyncio.wait_for(work, timeout=1) == "presence_voice_skipped"
+        if interrupt == "voice_turn":
+            busy.return_value = True
+        elif interrupt == "transport_cancelled":
+            next(iter(domain.operations)).cancel()
+        else:
+            domain.switching = True
+        assert await asyncio.wait_for(work, timeout=1) == "presence_voice_skipped"
     request_id = transport.json.call_args_list[0].kwargs["headers"][
         "X-Rider-Playback-Id"
     ]
