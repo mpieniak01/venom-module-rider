@@ -364,21 +364,30 @@ class VenomEngines:
     ) -> str:
         """Consume bounded SSE text and close the captured host iterator."""
         from venom_core.api.schemas.llm_simple import SimpleChatRequest
-        from venom_core.services.llm_simple_service import stream_simple_chat
 
-        language_name = {"pl": "Polish", "en": "English", "de": "German"}[language]
-        response = await stream_simple_chat(
-            SimpleChatRequest(
-                content=f"Respond only in {language_name}.\n{text}",
-                model=model_name,
-                max_tokens=512,
-                temperature=0.2,
-                stream=False,
-                session_id=str(metadata.get("session_id", "")),
-                tools=None,
-                tool_choice=None,
-            )
+        chat_service = importlib.import_module("venom_core.services.llm_simple_service")
+        stream_voice = (
+            getattr(chat_service, "stream_operator_voice_chat", None)
+            if self._selected_voice_lease(metadata)
+            else None
         )
+        if stream_voice is None:
+            language_name = {"pl": "Polish", "en": "English", "de": "German"}[language]
+            text = f"Respond only in {language_name}.\n{text}"
+        request = SimpleChatRequest(
+            content=text,
+            model=model_name,
+            max_tokens=512,
+            temperature=0.2,
+            stream=False,
+            session_id=str(metadata.get("session_id", "")),
+            tools=None,
+            tool_choice=None,
+        )
+        if stream_voice is not None:
+            response = await stream_voice(request, voice_input_language=language)
+        else:
+            response = await chat_service.stream_simple_chat(request)
         output = ""
         pending = ""
         iterator = response.body_iterator
@@ -395,6 +404,22 @@ class VenomEngines:
             if close:
                 await close()
         return _checked_text(output)
+
+    def _selected_voice_lease(self, metadata: dict[str, Any]) -> bool:
+        # ComputeService supplies the client type from the admitted device lease.
+        # The device token does not establish who is speaking.
+        if metadata.get("client_id") != "voice":
+            return False
+        domain = getattr(getattr(self.app, "state", None), "rider", None)
+        if domain is None:
+            return False
+        device = domain.device
+        return bool(
+            device is not None
+            and device.mode == "device"
+            and not domain.switching
+            and device.id == metadata.get("device_id")
+        )
 
     async def _vision(self, data: bytes, language: str, prompt: str) -> str:
         from PIL import Image
