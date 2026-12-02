@@ -509,11 +509,15 @@ async def start_trial(request: Request, body: NavigationTrialRequest):
 
 @router.post("/navigation/journey")
 async def start_journey(request: Request, body: NavigationJourneyRequest):
-    # One original operator intent. Pi validates capability, policy, generation,
-    # calibration and executor readiness before granting journey authority.
+    # Pi validates configuration, generation and ownership at the original Start.
+    if body.recon is not None:
+        detector = request.app.state.rider_vision.status()
+        version = detector.get("navigation_recon_version")
+        if type(version) is not int or version != 1:
+            raise RiderError("navigation_recon_update_required", 409)
     return await request.app.state.rider.mutate(
         "/api/navigation/journey",
-        body.model_dump(),
+        body.model_dump(exclude_none=True),
         request.headers.get("X-Rider-Session"),
     )
 

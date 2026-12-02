@@ -10,7 +10,7 @@ import { Play, Square, RefreshCw } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import { str, scalarText, data, errorCode, formatNumber, formatTime, record, safetyOf, type JsonRecord } from "../lib/model";
 import { calibrationAcceptance, calibrationFrameBlock, calibrationMatches, calibrationScope, decisionView, executionHeadline, freshPolicyFrame, loopBlock, loopFailure, loopPhase, navigationPulseLimit, navigationSpeedLimit, navigationTurnPulseLimit, navigationReadCurrent, refreshStartedNavigation, motionPermission, stoppingZone, stoppingZoneValues, trialBlock, trialPreparation, trialPreparationTitle, trialPreparationErrorKey, trialDiagnostics, trialStopReasonKey, trialOutcomeTone, freshObservation } from "../lib/loop-controls";
-import { journeyBlocks, journeyView } from "../lib/journey";
+import { journeyBlocks, journeyView, motionMissionBlock, reconBlocks, reconDuration, reconRequest } from "../lib/journey";
 import { operatorPrioritySupported } from "../lib/navigation";
 import { stopLoopResources } from "../lib/stop-loop";
 import type { RiderClient } from "../lib/use-rider";
@@ -52,7 +52,7 @@ function preparationActionLabel(block:string|null,active:boolean):string {
 }
 /** Present an active journey before terminal warning phases without granting motion. */
 function journeyPhaseTone(active:boolean,phase:string):"good"|"warning"|undefined {
-  if(active&&phase!=="unknown")return "good";
+  if(phase==="completed"||active&&phase!=="unknown")return "good";
   return ["blocked","failed","unknown"].includes(phase)?"warning":undefined;
 }
 /** Preserve untranslated stop causes only for the generic stop-reason key. */
@@ -65,6 +65,12 @@ function workspaceModeLabel(mode:string):string {
   if(mode==="manual")return "workspaceManual";
   return mode==="journey"?"workspaceJourney":"workspaceAutomatic";
 }
+const journeyErrorKeys:Record<string,string> = {
+  navigation_recon_update_required: "reconUpdateRequired",
+  navigation_recon_geometry_required: "reconGeometryRequired",
+  navigation_recon_invalid: "reconDurationInvalid",
+  navigation_motion_task_active: "motionMissionConflict",
+};
 const geometryRanges = {fx:[.1,5],fy:[.1,5],cx:[0,1],cy:[0,1],radius_ratio:[.05,5],lookahead_ratio:[.25,8],max_heading_deg:[5,70]} as const;
 
 /** Preserve the terminal fault label before interpreting a previous start result. */
@@ -112,7 +118,7 @@ export function NavigationLoop({client,t,language,recording,operatorDetails,stud
   /** Render AutomaticActions with the captured state and unchanged event handlers. */
   function renderAutomaticActions(){
     return (<div className={styles.loopActions}>
-      <Button tone="primary" size="large" data-testid="loop-start" title={t("trialSimpleHelp")} aria-describedby="rider-trial-help" disabled={!!trialUnavailable||!operatorApply.valid||operatorDraft.modelPending&&!operatorDraft.modelReady||!!operation||!!client.busy||loading||automaticActive||journey.active} onClick={()=>void runTrial()}><Play size={18}/>{t(startActionLabel(dirty,priority,loopState))}</Button>
+      <Button tone="primary" size="large" data-testid="loop-start" title={t("trialSimpleHelp")} aria-describedby="rider-trial-help" disabled={!!trialUnavailable||!operatorApply.valid||operatorDraft.modelPending&&!operatorDraft.modelReady||!!operation||!!client.busy||loading||automaticActive||!!trialMissionBlock} onClick={()=>void runTrial()}><Play size={18}/>{t(startActionLabel(dirty,priority,loopState))}</Button>
       <Button tone="caution" size="large" data-testid="loop-stop" title={t(priority ? "operatorPauseHint" : "loopStop")} disabled={!connected||operation==="stop"||!priority&&operation==="save"} onClick={()=>void stop()}><Square size={18}/>{t(stopActionLabel(operation,priority))}</Button>
       {detector.drive_supported!==false&&<span className={styles.small} data-testid="trial-plan">{scalarText(policy?.speed??"—")} SDK · ≤ {scalarText(policy?.max_motion_ms??"—")} ms</span>}
     </div>);
@@ -209,7 +215,7 @@ export function NavigationLoop({client,t,language,recording,operatorDetails,stud
             {journeyUnavailable.length>0&&<div data-testid="journey-blocks" className={styles.loopError} role="status"><ul>{journeyUnavailable.map(block=><li key={block}>{journeyBlockLabel(block)}</li>)}</ul><Button onClick={prepareAction?showPreparation:showJourneySettings}>{t(prepareAction?"workspace.prepare":"journeySettings")}</Button></div>}
             {journey.reason&&<p className={styles.hint} data-testid="journey-reason">{t("state")}: <code>{journey.reason}</code></p>}
             {journeyRequested&&journey.active&&<p className={styles.hint}>{t("journeyStarted")}</p>}
-            {journeyError&&<p className={styles.loopError} role="alert" data-testid="journey-error">{t("journeyRequestError")} · {journeyError}</p>}
+            {journeyError&&<p className={styles.loopError} role="alert" data-testid="journey-error">{t("journeyRequestError")} · {journeyErrorLabel()}</p>}
             </div>);
   }
 
@@ -291,19 +297,25 @@ if(view==="journey"&&(record(policy?.avoidance).enabled!==true||record(policy?.a
 return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy)|| (imageDecision.vision!=="go"?"calibrationClearFrame":""));
 }
 
+  function journeyErrorLabel():string {
+    const key=journeyErrorKeys[journeyError];
+    return key?t(key):journeyError;
+  }
+
   /** Explain journey failures before prerequisites and current journey status. */
   function journeyCommandReason():string {
-    if(journeyError)return t("journeyRequestError")+" · "+journeyError;
+    if(journeyError)return t("journeyRequestError")+" · "+journeyErrorLabel();
+    if(journeyMissionBlock&&!journey.active)return t(journeyMissionBlock);
     if(readError)return readError;
     if(nonAcceptanceJourneyBlock||journeyUnavailable[0])return journeyBlockLabel(nonAcceptanceJourneyBlock||journeyUnavailable[0]);
-    if(journey.reason&&["failed","blocked"].includes(journey.phase))return t(["decision_timeout","decision_invalid_or_expired"].includes(journey.reason)?"workspace.journeyAnalysisExpired":trialStopReasonKey(journey.reason));
+    if(journey.reason&&["failed","blocked","completed"].includes(journey.phase))return t(["decision_timeout","decision_invalid_or_expired"].includes(journey.reason)?"workspace.journeyAnalysisExpired":trialStopReasonKey(journey.reason));
     return journey.active&&journey.reason?t("state")+": "+journey.reason:"";
   }
   /** Preserve automatic-mode fallback precedence when a translated message is empty. */
   function automaticCommandReason():string {
     let reason=visibleError||readError;
     if(!reason&&preparation?.state==="failed")reason=t(trialPreparationErrorKey(preparation));
-    if(!reason&&trialUnavailable)reason=t(trialUnavailable);
+    if(!reason&&(trialMissionBlock||trialUnavailable))reason=t(trialMissionBlock||trialUnavailable);
     if(!reason&&displayedStopReason)reason=t(trialStopReasonKey(displayedStopReason));
     return reason;
   }
@@ -399,15 +411,28 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
 
   /** Render the JourneyCommands section using this render's captured state. */
   function renderJourneyCommands(){
-    return (<div hidden={view !== "journey"} data-testid="journey-commands">
-          <Panel title={t("journeyTitle")}>
+    return (<div hidden={view !== "journey"} data-testid="journey-commands" className={styles.journeyCommands}>
+          <div className={styles.journeyOptions}>
+            <Field label={t("journeyKind")}><Select data-testid="journey-kind" value={reconSelected?"recon":"journey"} disabled={!!journeyControlBlock||!!operation} onChange={event=>{setReconSelected(event.target.value==="recon");setJourneyError("");}}>
+                <option value="journey">{t("journeyRegular")}</option>
+                <option value="recon">{t("reconMission")}</option>
+              </Select></Field>
+              {reconSelected&&<Field label={t("reconDuration")}><Input data-testid="recon-duration" type="number" min={reconDuration.min} max={reconDuration.max} step={1} aria-invalid={reconRequest(Number(reconSeconds))===null} value={reconSeconds} disabled={!!journeyControlBlock||!!operation} onChange={event=>setReconSeconds(event.target.value)}/></Field>}
+          </div>
+          <Panel title={t((journey.active?!!journey.recon:reconSelected)?"reconMission":"journeyTitle")}>
             <output className={styles.statusBlock+" "+(styles.loopStatus)} aria-live="polite" data-testid="journey-state">
               {journey.historical&&<span className={styles.small} data-testid="journey-last-outcome">{t("journeyLastOutcome")}</span>}
+              {journey.id&&<strong data-testid="journey-active-kind">{t(journey.recon?"reconMission":"journeyRegular")}</strong>}
               <Pill tone={journeyPhaseTone(journey.active,journey.phase)}>{t("journey.state."+journey.phase)}</Pill>
               <span className={styles.small}>{t("journeyElapsed")}: {formatNumber(journey.elapsed,language,1)} s · {t("journeyManeuver")}: {journey.maneuver??"—"}</span>
+              {journey.recon&&journey.phase!=="unknown"&&<span className={styles.small} data-testid="recon-progress">
+                {journey.active&&journey.recon.phase&&t("recon.phase."+journey.recon.phase)+(journey.recon.side?" · "+t("recon.side."+journey.recon.side):"")}
+                {journey.active&&journey.recon.phase&&" · "}
+                {t("reconProgress",{duration:formatNumber(journey.recon.duration,language),segments:formatNumber(journey.recon.segments,language),turns:formatNumber(journey.recon.turns,language)})}
+              </span>}
             </output>
             <div className={styles.loopActions}>
-              <Button tone="primary" size="large" data-testid="journey-start" disabled={journeyUnavailable.length>0||!operatorApply.valid||operatorDraft.modelPending&&!operatorDraft.modelReady||!!operation||!!client.busy||loading||journey.active||automaticActive} onClick={()=>void runJourney()}><Play size={18}/>{t(dirty?"operator.applyStart":"cockpitStartJourney")}</Button>
+              <Button tone="primary" size="large" data-testid="journey-start" disabled={journeyUnavailable.length>0||!operatorApply.valid||operatorDraft.modelPending&&!operatorDraft.modelReady||!!operation||!!client.busy||loading||!!journeyMissionBlock} onClick={()=>void runJourney()}><Play size={18}/>{t(dirty?"operator.applyStart":reconSelected?"reconStart":"cockpitStartJourney")}</Button>
               <Button tone="caution" size="large" data-testid="journey-stop" disabled={!connected||operation==="stop"} onClick={()=>void stopJourney()}><Square size={18}/>{t("cockpitStopJourney")}</Button>
               <span className={styles.small} data-testid="journey-motion-limits">{scalarText(policy?.speed??"—")} SDK · ≤ {scalarText(policy?.max_motion_ms??"—")} ms</span>
             </div>
@@ -467,6 +492,8 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
   const [settingsError,setSettingsError]=useState("");
   const [savedRevision,setSavedRevision]=useState<number|null>(null);
   const [journeyRequested,setJourneyRequested]=useState(false);
+  const [reconSelected,setReconSelected]=useState(false);
+  const [reconSeconds,setReconSeconds]=useState(String(reconDuration.initial));
   const [trialStopReason,setTrialStopReason]=useState("");
   const trialSession=useRef("");
   const [refresh,setRefresh]=useState(0);
@@ -749,7 +776,7 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
     return waitForFreshApproval(origin,target,acceptSweep);
   };
   const runTrial=async()=>{
-    if(!policy||trialUnavailable||operatorDraft.modelPending&&!operatorDraft.modelReady||!operatorApply.valid||journey.active||operation||startTask.current||loading||phase==="running"&&goals.drive===true&&record(safetyOf(client.status).operator_control).state==="active")return;
+    if(!policy||trialUnavailable||operatorDraft.modelPending&&!operatorDraft.modelReady||!operatorApply.valid||trialMissionBlock||operation||startTask.current||loading||phase==="running"&&goals.drive===true&&record(safetyOf(client.status).operator_control).state==="active")return;
     client.setNotice(null);setOperation("check");setError("");setTrialFailure(null);setTrialResult("trialChecking");setTrialStopReason("");trialArmed.current=false;
     const origin=client.currentSession();operationEpoch.current=client.currentMotionEpoch();operationGeneration.current=client.currentGeneration();
     trialSession.current=origin;
@@ -775,7 +802,9 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
     finally{startTask.current=null;setOperatorDraft(previous=>({...previous,busy:false}));if(!stopping.current)setOperation(null);}
   };
   const runJourney=async()=>{
-    if(!policy||journeyUnavailable.length>0||operatorDraft.modelPending&&!operatorDraft.modelReady||!operatorApply.valid||operation||loading||startTask.current||journey.active)return;
+    if(!policy||journeyUnavailable.length>0||operatorDraft.modelPending&&!operatorDraft.modelReady||!operatorApply.valid||operation||loading||startTask.current||journeyMissionBlock)return;
+    const recon=reconSelected?reconRequest(Number(reconSeconds)):null;
+    if(reconSelected&&!recon)return;
     const origin=client.currentSession(),epoch=client.currentMotionEpoch();
     operationEpoch.current=epoch;operationGeneration.current=client.currentGeneration();
     client.setNotice(null);setTrialFailure(null);setError("");setOperation("start");setJourneyError("");setJourneyRequested(false);trialArmed.current=false;
@@ -783,9 +812,9 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
       client.setCameraStream("venom");
       setOperatorDraft(previous=>({...previous,busy:true}));
       const target=await prepareStart(origin);ensureOperation(origin);
-      const plan=t("journeyPlan")+" · "+scalarText(target.speed)+" · ≤ "+scalarText(target.max_motion_ms)+" ms";
+      const plan=(recon?t("reconPlan",{duration:String(recon.duration_s)}):t("journeyPlan"))+" · "+scalarText(target.speed)+" · ≤ "+scalarText(target.max_motion_ms)+" ms";
       const admissionEpoch=client.currentMotionEpoch();
-      await client.startNavigationJourney(plan,Number(target.revision));
+      await client.startNavigationJourney(plan,Number(target.revision),recon?{recon}:undefined);
       if(stopping.current||client.currentSession()!==origin||client.currentMotionEpoch()!==admissionEpoch)throw new Error("navigation_trial_cancelled");
       // Never replace presented policy with the raw Start reply: it omits motion limits.
       const refreshError=await refreshStartedNavigation(()=>readState(true),()=>!stopping.current&&client.currentSession()===origin&&client.currentMotionEpoch()===admissionEpoch);
@@ -844,8 +873,12 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
   const avoidanceSupported=Array.isArray(detector.supported_protocol_versions)&&detector.supported_protocol_versions.includes(Number(record(draft?.avoidance??policy?.avoidance).protocol_version??3));
   const trialUnavailable=trialStartBlock();
   const journeyUnavailable=journeyBlocks(draft??policy,runtime,detector,connected,false,client.status,false);
-  const nonAcceptanceJourneyBlock=journeyBlocks(draft??policy,runtime,detector,connected,false,client.status,false)[0]||"";
+  if(reconSelected)journeyUnavailable.push(...reconBlocks(draft??policy,detector,Number(reconSeconds)));
+  const nonAcceptanceJourneyBlock=journeyUnavailable[0]||"";
   const journey=journeyView(loopState);
+  const trialMissionBlock=motionMissionBlock(loopState,client.status,"trial");
+  const journeyControlBlock=motionMissionBlock(loopState,client.status,"journey");
+  const journeyMissionBlock=journeyControlBlock||(reconSelected?motionMissionBlock(loopState,client.status,"recon"):"");
   const decision=record(loopState.decision);
   const perception=record(draft?.perception);
   const permission=motionPermission(loopState,goals,policy,detector,client.status);

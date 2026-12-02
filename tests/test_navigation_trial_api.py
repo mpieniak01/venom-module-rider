@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -32,7 +33,7 @@ def body(**changes):
     }
 
 
-async def setup_proxy(monkeypatch, handler):
+async def setup_proxy(monkeypatch, handler, *, detector=None):
     monkeypatch.setattr(
         "venom_module_rider.api.routes.ensure_module_mutation_allowed", lambda **_: None
     )
@@ -46,6 +47,8 @@ async def setup_proxy(monkeypatch, handler):
     await service.select("pi", service.session)
     app = FastAPI()
     app.state.rider = service
+    if detector is not None:
+        app.state.rider_vision = SimpleNamespace(status=lambda: detector)
     app.include_router(router)
     return service, httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://panel"

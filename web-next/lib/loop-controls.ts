@@ -223,8 +223,18 @@ export function trialBlock(policy: JsonRecord|null, runtime:JsonRecord, detector
   return trialAuthorityBlock(status);
 }
 
+/** Show a surveying arc only when its fresh proof belongs to this mission. */
+function reconTurn(state:JsonRecord,decision:JsonRecord,side:string):boolean {
+  const mission=record(state.journey),echo=record(decision.journey),request=record(decision.recon);
+  return mission.active===true&&record(mission.recon).version===1&&!!str(mission.id)&&mission.id===echo.id
+    &&request.version===1&&request.side===side&&decision.action==="steer_"+side&&decision.state==="clear"
+    &&decision.motion_reason==="recon_heading_clear"&&decision.geometry==="image_collision_corridor"
+    &&typeof decision.maneuver_clear_count==="number"&&Number.isInteger(decision.maneuver_clear_count)&&decision.maneuver_clear_count>=3
+    &&decision.farther_outlier_pixels===0&&record(record(decision.paths).center).state==="clear";
+}
+
 /** A turning display requires all Pi-confirmed clear-path evidence. */
-function turningDecision(decision:JsonRecord,current:boolean,policy:JsonRecord|null,side:string):boolean {
+function turningDecision(state:JsonRecord,decision:JsonRecord,current:boolean,policy:JsonRecord|null,side:string):boolean {
   if(!current)return false;
   const rotation=["turn_left","turn_right"].includes(str(decision.action));
   const guided=record(record(record(record(policy?.avoidance).geometry).collision).guidance).version===1;
@@ -232,7 +242,7 @@ function turningDecision(decision:JsonRecord,current:boolean,policy:JsonRecord|n
   const supported=decision.protocol_version===2&&["turn_left","turn_right"].includes(str(decision.action))
     ||decision.protocol_version===3&&(["steer_left","steer_right"].includes(str(decision.action))||rotation&&guided)
       &&["guard",path].every(k=>record(record(decision.paths)[k]).state==="clear"&&record(record(decision.paths)[k]).coverage_complete===true);
-  return supported&&decision.state==="obstacle"&&record(policy?.avoidance).enabled===true
+  return supported&&(decision.state==="obstacle"||guided&&reconTurn(state,decision,side))&&record(policy?.avoidance).enabled===true
     &&record(policy?.avoidance).sweep_verified===true
     &&(decision.geometry==="image_collision_corridor"&&collisionDecisionValid(policy,decision)
       ||record(record(decision.sectors)[side]).state==="clear"&&record(record(decision.sectors)[side]).coverage_complete===true);
@@ -284,7 +294,7 @@ export function motionPermission(state:JsonRecord, goals:JsonRecord, policy:Json
   const safety=safetyOf(status), view=decisionView(state,detector);
   const known=!!status?.connection.configured&&["online","degraded"].includes(status.connection.status)&&!status.errors.control&&safety.stale!==true&&!!str(safety.generation)&&["ARMED","DISARMED","ESTOP"].includes(str(safety.state));
   const decision=record(state.decision),side=["turn_left","steer_left"].includes(str(decision.action))?"left":"right";
-  const turning=turningDecision(decision,view.current,policy,side);
+  const turning=turningDecision(state,decision,view.current,policy,side);
   const slow=slowLeaseFactor(state,policy,safety)!==null;
   const ready=safety.ready!==false&&record(record(safety.capabilities).move).available===true&&!record(safety.execution).inhibit;
   const manual=known?navigationAvailable(status)&&safety.can_move===true&&ready:null;

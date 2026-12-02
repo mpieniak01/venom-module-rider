@@ -300,6 +300,7 @@
 .controlWorkspace [hidden] { display:none !important; }
 .drivingSurface { min-height:max(500px,calc(100dvh - var(--rider-page-top, 0px) - var(--rider-header-height, 80px) - 90px)); display:grid; grid-template-rows:minmax(44px,auto) 84px minmax(0,1fr); gap:8px; }
 .drivingSurface[data-view="manual"] { grid-template-rows:minmax(44px,auto) minmax(0,1fr); }
+.drivingSurface[data-view="journey"] { grid-template-rows:minmax(44px,auto) minmax(84px,auto) minmax(0,1fr); }
 .pageFocused .drivingSurface { min-height:max(480px,calc(100dvh - var(--rider-header-height, 80px) - 82px)); }
 .controlModeRow { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; min-width:0; }
 .controlModes { display:flex; gap:6px; }
@@ -313,6 +314,13 @@
 .commandDeck .loopActions .button { height:44px; min-height:44px; }
 .commandDeck .loopActions .small { white-space:nowrap; color:var(--ui-muted); }
 .commandDeck .loopStatus > strong { display:none; }
+[data-view="journey"] .commandDeck { grid-template-rows:auto; }
+.journeyOptions { display:flex; flex-wrap:wrap; align-items:end; gap:8px; margin-bottom:8px; }
+.journeyOptions .field { flex:0 1 11rem; }
+.commandDeck .journeyCommands .panel { flex-wrap:wrap; }
+.commandDeck .journeyCommands .loopActions { flex-shrink:1; flex-wrap:wrap; }
+.commandDeck .journeyCommands .loopStatus { flex-wrap:wrap; height:auto; overflow:visible; white-space:normal; }
+.commandDeck .journeyCommands .loopStatus > strong { display:inline; }
 .commandReason { display:flex; align-items:center; gap:8px; min-width:0; height:40px; font-size:12px; color:var(--tone-warning-text); }
 .commandReason > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .commandReason .button { flex-shrink:0; height:36px; min-height:36px; padding:0 8px; }
@@ -435,11 +443,13 @@
   .tab { padding:8px; font-size:12px; }
   .drivingSurface, .pageFocused .drivingSurface { height:auto; grid-template-rows:minmax(40px,auto) 84px auto; gap:6px; }
   .drivingSurface[data-view="manual"], .pageFocused .drivingSurface[data-view="manual"] { grid-template-rows:auto auto; }
+  .drivingSurface[data-view="journey"] { grid-template-rows:minmax(40px,auto) auto auto; }
   .controlModeRow { gap:4px; }
   .controlModes { gap:4px; flex-wrap:nowrap; }
   .controlModes .button { padding:0 8px; font-size:12px; }
   .commandDeck { grid-template-rows:44px 40px; }
   .commandDeck .loopStatus { display:none; }
+  .commandDeck .journeyCommands .loopStatus { display:flex; flex-basis:100%; }
   .commandDeck .loopActions .small { display:none; }
   .commandDeck .loopActions .button { padding:0 10px; }
   .commandAccess .button { min-height:36px; height:36px; font-size:12px; padding:0 6px; }

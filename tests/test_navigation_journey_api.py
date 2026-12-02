@@ -155,3 +155,74 @@ def test_journey_preparation_identity_matches_pi_start_identifier():
     assert result["operator_request_id"] == (
         "journey-" + hashlib.sha256(request_id.encode()).hexdigest()[:32] + "-start"
     )
+
+
+@pytest.mark.parametrize(
+    "recon",
+    [
+        None,
+        {},
+        {"version": True, "duration_s": 45},
+        {"version": 2, "duration_s": 45},
+        {"version": 1, "duration_s": "45"},
+        {"version": 1, "duration_s": 45.0},
+        {"version": 1, "duration_s": 14},
+        {"version": 1, "duration_s": 121},
+        {"version": 1, "duration_s": 45, "extra": True},
+    ],
+)
+def test_recon_is_explicit_versioned_strict_and_bounded(recon):
+    with pytest.raises(ValidationError):
+        NavigationJourneyRequest(**intent(recon=recon))
+
+
+@pytest.mark.parametrize("duration", [15, 120])
+async def test_recon_preserves_the_original_opt_in_for_pi(monkeypatch, duration):
+    calls = []
+
+    def receive(request):
+        calls.append(request)
+        response = envelope({"ok": True}, "rider.navigation_loop")
+        return httpx.Response(200, content=response.body, headers=response.headers)
+
+    service, client = await setup_proxy(
+        monkeypatch, receive, detector={"navigation_recon_version": 1}
+    )
+    original = intent(recon={"version": 1, "duration_s": duration})
+    try:
+        response = await client.post(
+            "/api/v1/rider/navigation/journey",
+            json=original,
+            headers={"X-Rider-Session": service.session},
+        )
+        assert response.status_code == 200
+        assert len(calls) == 1
+        assert calls[0].url.path == "/api/navigation/journey"
+        assert json.loads(calls[0].content) == original
+    finally:
+        await client.aclose()
+        await service.close()
+
+
+@pytest.mark.parametrize("capability", [None, True, 2])
+async def test_recon_fails_closed_before_pi_without_matching_vision_support(
+    monkeypatch, capability
+):
+    calls = []
+    service, client = await setup_proxy(
+        monkeypatch,
+        lambda req: calls.append(req),
+        detector={"navigation_recon_version": capability},
+    )
+    try:
+        response = await client.post(
+            "/api/v1/rider/navigation/journey",
+            json=intent(recon={"version": 1, "duration_s": 45}),
+            headers={"X-Rider-Session": service.session},
+        )
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "navigation_recon_update_required"
+        assert calls == []
+    finally:
+        await client.aclose()
+        await service.close()

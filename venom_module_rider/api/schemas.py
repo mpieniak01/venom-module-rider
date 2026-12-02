@@ -244,9 +244,24 @@ class NavigationTrialRequest(StrictModel):
         return value
 
 
+class NavigationReconRequest(StrictModel):
+    version: Annotated[StrictInt, Field(ge=1, le=1)]
+    duration_s: Annotated[StrictInt, Field(ge=15, le=120)]
+
+
 class NavigationJourneyRequest(NavigationTrialRequest):
     """Separate opt-in; the legacy ten-second trial keeps its contract."""
 
     journey_version: Annotated[StrictInt, Field(ge=1, le=1)]
     operator_control_version: Annotated[StrictInt, Field(ge=1, le=1)]
     panel_id: Annotated[str, Field(strict=True, min_length=1, max_length=128)]
+    recon: NavigationReconRequest | None = None
+
+    @field_validator("recon")
+    @classmethod
+    def explicit_recon(
+        cls, value: NavigationReconRequest | None
+    ) -> NavigationReconRequest:
+        if value is None:
+            raise ValueError("omit recon for a regular journey")
+        return value

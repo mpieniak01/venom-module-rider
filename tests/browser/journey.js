@@ -7,12 +7,12 @@ async page => {
   const wait=async(fn,message)=>{const end=Date.now()+9000;while(!await fn()){check(Date.now()<end,message);await new Promise(resolve=>setTimeout(resolve,35));}};
   const calls=[],sha="a".repeat(64);
   let capability=false,armed=false,owner=null,holder=null,arming=null,serial=0,generation="fixture-0",operator="idle",journey=null,stale=false;
-  let rejectStop=false;
+  let rejectStop=false,reconPi=false,reconHost=false;
   const advance=()=>{generation="fixture-"+(++serial);};
   const settings={revision:1,directions:Object.fromEntries(["forward","backward","left","right"].map(direction=>[direction,{speed:.2,duration:.25,minimum:0,maximum:1,step:.01}])),parameter_schema:{direction_fields:{speed:{display_factor:100,display_precision:0,display_unit:"%"}}},control_modes:{version:1,supported:["pulse","hold","release"],hold_renewal_ms:150,hold_timeout_ms:500,click_threshold_ms:180,request_ttl_ms:500}};
   const policy={revision:1,mode:"drive",speed:.1,max_motion_ms:150,decision_budget_ms:300,corridor:[.35,.65,.65,.95],perception:{engine:"depth_plane"},verified:true,calibration_id:"operator-fixture",model_sha256:sha,avoidance:{enabled:false,protocol_version:3,sweep_verified:true,turn_speed:.05,turn_ms:100,max_turn_pulses:3,geometry:{mode:"image"}}};
   const safety=()=>({state:armed?"ARMED":"DISARMED",owner,arming_mode:arming,generation,navigation_journey_version:capability?1:undefined,panel_motion_enabled:true,ready:true,can_move:armed,stale:false,observed_at:Date.now()/1000,capabilities:{move:{available:true}},panel_control:{version:1,holder},operator_control:{version:1,state:operator},remote_decision_deadline_supported:true,scoped_stop_generation_supported:true});
-  const navigation=()=>({config:policy,status:{running:!!journey?.active,stale,mode:"drive",run_id:"fixture-run",operator_control_version:1,journey,decision:{state:"clear",clear_count:3,action:journey?.active?"go":"stop",vision_action:"go"}},goals:{drive:!!journey?.active,observe:false},runtime:{drive:true,observe:true,known:true},detector:{configured:true,loaded:true,sha256:sha,drive_supported:true,clear_frames_required:3,navigation_journey_version:capability?1:undefined,ground_geometry_supported:true,supported_protocol_versions:[3]}});
+  const navigation=()=>({config:{...policy,navigation_recon_version:reconPi?1:undefined,collision_geometry_supported:reconPi,axis_guidance_supported:reconPi},status:{running:!!journey?.active,stale,mode:"drive",run_id:"fixture-run",operator_control_version:1,journey,decision:{state:"clear",clear_count:3,action:journey?.active?"go":"stop",vision_action:"go"}},goals:{drive:!!journey?.active,observe:false},runtime:{drive:true,observe:true,known:true},detector:{configured:true,loaded:true,sha256:sha,drive_supported:true,clear_frames_required:3,navigation_journey_version:capability?1:undefined,ground_geometry_supported:true,navigation_recon_version:reconHost?1:undefined,collision_geometry_v1:reconHost,axis_guidance_v1:reconHost,supported_protocol_versions:[3]}});
   let preparedAt=0,prepareCalls=0;
   await page.route("**/api/v1/rider/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname.slice("/api/v1/rider".length);
@@ -35,6 +35,10 @@ async page => {
         check(body.action===undefined,"journey sent direct ARM action");
         armed=true;owner="navigation";arming="journey";holder=body.panel_id;operator="active";advance();
         journey={version:1,id:"journey-"+serial,active:true,state:"forward",reason:"clear",elapsed_s:35,maneuver_epoch:2};
+        if(body.recon){
+          check(reconHost&&reconPi&&body.recon.version===1&&body.recon.duration_s===55,"unexpected reconnaissance request");
+          journey={...journey,state:"waiting",reason:"recon_scanning",recon:{...body.recon,phase:"scan",scan_id:3,side:"left",segments:2,turns:1}};
+        }
         return json({ok:true,meta:{},data:{ok:true,config:policy}});
       }
       check(path==="/control","unexpected lifecycle mutation: "+path);
@@ -83,6 +87,7 @@ async page => {
     await wait(()=>journey?.active,"journey did not start");
     await wait(async()=>(await page.getByTestId("journey-state").innerText()).includes("35"),"elapsed time beyond 10 s not displayed");
     check(calls.length===1&&calls[0].path==="/navigation/journey","one-click journey added lifecycle commands");
+    check(!Object.hasOwn(calls[0].body,"recon"),"ordinary journey sent a reconnaissance profile");
     for(const name of ["forward","left","right","backward"])check(await page.getByTestId("rider-"+name).isDisabled(),"journey allowed implicit manual "+name);
     await page.getByTestId("workspace-manual").click();
     await page.getByTestId("workspace-automatic").click();
@@ -104,9 +109,31 @@ async page => {
     check(calls.every(call=>call.path!=="/goal/s2_camera_preview"),"journey STOP switched camera");
     scenarios.push("stale status is unknown; STOP ends journey and preserves camera configuration");
     await wait(async()=>!await page.getByTestId("journey-start").isDisabled(),"new journey unavailable after explicit stop");
-    await page.getByTestId("journey-start").click();
-    await wait(()=>journey.active,"second journey did not start");
-    await wait(async()=>await page.getByTestId("rider-forward").isDisabled(),"journey authority not observed");
+    const start=page.getByTestId("journey-start"),kind=page.getByTestId("journey-kind");
+    await kind.selectOption("recon");
+    check(await start.isDisabled(),"recon allowed without support");
+    reconPi=true;
+    policy.avoidance.geometry.collision={version:1,far_width_ratio:1,left_shift:.2,right_shift:.2,end_fraction:.2,reference_corridor:[.2,.65,.8,.95],guidance:{version:1,motion_mode:"steer",center_deadband:.1,rotation_bounds:null}};
+    policy.revision+=1;
+    check(await start.isDisabled(),"recon allowed without Venom support");
+    reconHost=true;
+    const duration=page.getByTestId("recon-duration");
+    await duration.fill("121");
+    check(await start.isDisabled(),"recon allowed an out-of-range time limit");
+    await duration.fill("55");
+    await wait(async()=>!await start.isDisabled(),"compatible reconnaissance unavailable");
+    await start.click();
+    await wait(()=>journey.active&&!!journey.recon,"recon did not start");
+    await wait(async()=>(await page.getByTestId("recon-progress").innerText()).includes("55"),"Pi reconnaissance progress missing");
+    await page.setViewportSize({width:390,height:844});
+    check(await page.getByTestId("recon-progress").isVisible(),"mobile reconnaissance progress missing");
+    check(!await page.getByTestId("rider-page").evaluate(el=>el.scrollWidth>el.clientWidth+1),"mobile reconnaissance controls overflow");
+    await page.setViewportSize({width:1440,height:1000});
+    check(await kind.isDisabled()&&await start.isDisabled(),"active reconnaissance allowed another mode start");
+    await page.getByTestId("workspace-automatic").click();
+    check(await page.getByTestId("loop-start").isDisabled(),"automatic trial can overlap reconnaissance");
+    await wait(async()=>await page.getByTestId("rider-forward").isDisabled(),"recon authority not observed");
+    scenarios.push("both peer capabilities, bounded explicit reconnaissance request and Pi status, conflict blocks competing automatic start");
     await page.getByTestId("workspace-manual").click();
     rejectStop=true;const rejected=calls.length;
     await page.getByTestId("takeover-manual").click();
@@ -120,6 +147,13 @@ async page => {
     check(calls.slice(takeover).map(call=>call.body.action).join(",")==="stop,arm","takeover did not serialize STOP then manual ARM");
     check(calls.every(call=>!["navigation_pause","navigation_resume"].includes(call.body.action)),"journey used trial warm authority");
     scenarios.push("manual takeover requires successful STOP, fresh state, then explicit manual ARM; rejected STOP never arms");
+    await page.getByTestId("workspace-journey").click();
+    check(await start.isDisabled(),"manual ARM enabled reconnaissance");
+    await wait(async()=>(await page.getByTestId("command-reason").innerText()).includes("Rozbrój napęd"),"manual ownership reason missing");
+    await kind.selectOption("journey");
+    await wait(async()=>!await start.isDisabled(),"ordinary journey explicit handoff was removed");
+    await page.getByTestId("workspace-manual").click();
+    scenarios.push("manual ARM blocks recon without disabling ordinary journey handoff");
     await page.setViewportSize({width:390,height:844});
     const modeRow=page.getByRole("group",{name:"Widok sterowania"});
     const manualPanel=page.getByTestId("operator-tuning");

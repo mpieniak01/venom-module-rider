@@ -17,6 +17,7 @@ from .floor_detector import FloorDetector
 from .journey import planner_history, record_result
 from .model_resources import model_operation
 from .motion_limits import MAX_DECISION_MS
+from .recon import begin_scan, expire_scan, qualify_scan
 from .sector_trend import update as sector_trend
 from .steering import plan as steering_plan
 from .vision_overlay import preview_sectors
@@ -180,6 +181,7 @@ class VisionLoop:
             is not None,
             "supported_protocol_versions": [1, 2, 3],
             "navigation_journey_version": 1,
+            "navigation_recon_version": 1,
             "collision_geometry_v1": True,
             "axis_guidance_v1": True,
             "temporal_navigation_v1": importlib.util.find_spec("cv2") is not None,
@@ -338,6 +340,7 @@ class VisionLoop:
             frame.protocol_version,
             frame.avoidance.model_dump_json(),
             frame.journey.id if frame.journey else None,
+            frame.recon.version if frame.recon else None,
             (
                 source_reference.get("camera_session"),
                 source_reference.get("transport_epoch"),
@@ -372,6 +375,7 @@ class VisionLoop:
                 journey_terminal=True,
                 journey_completed=False,
             )
+        begin_scan(frame.recon, previous, state)
         self.runs[identity] = state
         self.runs.move_to_end(identity)
         while len(self.runs) > 32:
@@ -725,6 +729,7 @@ class VisionLoop:
         if response["valid_for_ms"] == 0:
             if run.identity in self.temporal_runs:
                 self.temporal_runs[run.identity].reset()
+            expire_scan(run.state, response.get("motion_reason"))
             response.update(
                 state="unknown",
                 reason="vision_decision_expired",
@@ -811,12 +816,15 @@ class VisionLoop:
         planned_action = signals.action
         _apply_temporal_decision(run, result, signals, temporal)
         _reconcile_guidance(run, result, signals, planned_action, guidance_prior)
+        qualify_scan(run, result, signals, temporal, source_reference)
         record_result(run.state, frame, signals.action, result)
         journey_result = (
             {"journey": frame.journey.model_dump(), "host_session": self.host_session}
             if frame.journey is not None
             else {}
         )
+        if frame.recon is not None:
+            journey_result["recon"] = frame.recon.model_dump()
         publication = _DecisionPublication(
             elapsed,
             image_sectors,
