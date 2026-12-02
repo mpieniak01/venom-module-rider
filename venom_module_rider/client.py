@@ -20,7 +20,9 @@ from .transport_cleanup import finish_native_cleanup
 
 NAVIGATION_CONTRACT = "rider.navigation_loop"
 SAFETY_CONTRACT = "rider.safety"
+AUDIO_CONTRACT = "rider.audio"
 VOICE_PLAYBACK_PATH = "/api/voice/playback"
+PRESENCE_PLAYBACK_PATH = VOICE_PLAYBACK_PATH + "/presence"
 NAVIGATION_TRIAL_PATH = "/api/navigation/trial"
 NAVIGATION_JOURNEY_PATH = "/api/navigation/journey"
 CAMERA_PIPELINE_PATH = "/api/resource/camera/pipeline"
@@ -56,6 +58,22 @@ IMAGE_HEADERS = {
 }
 
 
+async def cancel_playback(client, playback_id):
+    """Retire an upload on its original transport, including before arrival."""
+    try:
+        await asyncio.wait_for(
+            client.json(
+                VOICE_PLAYBACK_PATH + "/cancel",
+                method="POST",
+                body={"playback_id": playback_id},
+                stop=True,
+            ),
+            timeout=1.5,
+        )
+    except (TimeoutError, RiderError):
+        pass
+
+
 def expected_contract(path: str):
     """Resolve the expected versioned Pi contract for an approved request path."""
     path = path.split("?", 1)[0]
@@ -67,8 +85,9 @@ def expected_contract(path: str):
         "/api/control/agent/state": (SAFETY_CONTRACT, 1),
         "/api/control/agent/pulse": (SAFETY_CONTRACT, 1),
         "/api/stop": (SAFETY_CONTRACT, 1),
-        VOICE_PLAYBACK_PATH: ("rider.audio", 1),
-        "/api/voice/playback/cancel": ("rider.audio", 1),
+        VOICE_PLAYBACK_PATH: (AUDIO_CONTRACT, 1),
+        PRESENCE_PLAYBACK_PATH: (AUDIO_CONTRACT, 1),
+        "/api/voice/playback/cancel": (AUDIO_CONTRACT, 1),
         "/api/control": (SAFETY_CONTRACT, 1),
         "/api/safety": (SAFETY_CONTRACT, 1),
         "/api/motion/queue": (SAFETY_CONTRACT, 1),
@@ -140,7 +159,7 @@ def json_timeout(path: str, method: str, stop: bool) -> httpx.Timeout:
     duration = 1.5
     path = path.split("?", 1)[0]
     if not stop:
-        if path == VOICE_PLAYBACK_PATH:
+        if path in {VOICE_PLAYBACK_PATH, PRESENCE_PLAYBACK_PATH}:
             duration = 60.0
         if method in {"POST", "DELETE"} and path.startswith(
             (
@@ -477,6 +496,7 @@ class PiClient:
         if method != "GET" and path in {
             "/api/control/agent/pulse",
             VOICE_PLAYBACK_PATH,
+            PRESENCE_PLAYBACK_PATH,
             "/api/voice/playback/cancel",
         }:
             if not self.credential_transport_allowed:

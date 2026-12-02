@@ -121,7 +121,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: mpieniak01/Venom
-          ref: 3144d5c9edf451d79ed093b116a4f49dd5bbce28
+          ref: cf5af6e20cda93d35faa1ef8671b47bbec60bab6
           path: host
           persist-credentials: false
       - uses: actions/checkout@v5

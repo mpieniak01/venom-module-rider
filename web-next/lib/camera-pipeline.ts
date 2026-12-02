@@ -19,6 +19,7 @@ export type CameraPipeline = {
   };
   effective_stages: Record<string, boolean>;
   error: string | null;
+  presence_reaction?: string;
   previewAnchor?: { latest: JsonRecord; receivedAt: number; roundTripMs: number };
 };
 /** Validate literal profile enums without coercing arbitrary JSON values. */

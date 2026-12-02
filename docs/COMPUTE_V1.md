@@ -103,3 +103,14 @@ no POST replay and bearer authentication remain unchanged. The module's opposite
 Pi connection uses `service_role:"rider_pi"` and its private expected peer.
 Configure matching Pi/core changes; see [HTTP LAN](TRANSPORT_HTTP_LAN.md) /
 [opis po polsku](TRANSPORT_HTTP_LAN_PL.md). SSH is a service/rollback path.
+
+### Local voice greetings
+
+When the Venom personality is enabled, `tasks["text.respond"].voice_greeting`
+is `true`. An authenticated `voice` lease can submit a standalone greeting
+on `text.respond` even if `tasks["text.respond"].available` is `false`.
+This optional flag describes the local rule. The availability flag continues
+to describe ordinary model-backed requests. The completed greeting keeps the
+job and input identifiers, reports `runtime.provider=local_rule` and uses the
+active Pi voice language. Other requests still follow normal admission and
+return the ordinary model-unavailable error when appropriate.

@@ -323,6 +323,7 @@ class VenomEngines:
             llm_runtime, snapshot, configured = {"provider": "unavailable"}, {}, False
         llm_runtime["config_revision"] = revision
         tasks.update(self._llm_task_capabilities(llm_runtime, snapshot, configured))
+        tasks[TEXT_RESPOND]["voice_greeting"] = self._voice_personality() is not None
         tasks.update(self._audio_task_capabilities(revision))
         from .conversation_engine import capability
 
@@ -693,16 +694,7 @@ class VenomEngines:
         if task == CONVERSATION_RESPOND:
             return await self._execute_conversation(data, metadata, language, caps)
         elif task == TEXT_RESPOND:
-            result = EngineResult(
-                data={
-                    "text": await self._text(
-                        _text_input(data),
-                        language,
-                        metadata,
-                        capability["runtime"]["model"],
-                    )
-                }
-            )
+            return await self._voice_or_text(data, language, metadata, capability)
         elif task == AUDIO_SYNTHESIZE:
             result = await self._synthesize(_text_input(data))
         elif task == AUDIO_TRANSCRIBE:
@@ -716,6 +708,50 @@ class VenomEngines:
             )
         return result, capability
 
+    @staticmethod
+    def _voice_personality():
+        from venom_core.config import SETTINGS
+
+        if getattr(SETTINGS, "AGENT_PERSONALITY_STYLE", "off") == "off":
+            return None
+        from venom_core.services.agent_personality import current_personality
+
+        return current_personality()
+
+    def voice_greeting(self, text: str, language: str) -> EngineResult | None:
+        profile = self._voice_personality()
+        if profile is None:
+            return None
+        reply = profile.greeting(text, output_language=language)
+        if reply is None:
+            return None
+        return EngineResult(
+            data={
+                "text": reply,
+                "response_source": "personality_greeting",
+                "personality_revision": profile.revision,
+            },
+            runtime={"provider": "local_rule", "model": None},
+            quality={"simulated": False},
+        )
+
+    async def _voice_or_text(self, data, language, metadata, capability):
+        text = _text_input(data)
+        if metadata.get("client_id") == "voice":
+            greeting = self.voice_greeting(text, language)
+            if greeting is not None:
+                return greeting, {
+                    **capability,
+                    "runtime": greeting.runtime,
+                    "quality": greeting.quality,
+                }
+        if not capability["available"]:
+            raise EngineUnavailable(capability["reason"] or "engine_unavailable")
+        reply = await self._text(
+            text, language, metadata, capability["runtime"]["model"]
+        )
+        return EngineResult(data={"text": reply}), capability
+
     async def _execute_conversation(self, data, metadata, language, caps):
         """Use the scoped conversation provider before the existing text fallback."""
         capability = caps["tasks"][CONVERSATION_RESPOND]
@@ -724,17 +760,5 @@ class VenomEngines:
         result = await execute(self.app, data or b"", metadata, language)
         if result is None:
             text_cap = caps["tasks"][TEXT_RESPOND]
-            if not text_cap["available"]:
-                raise EngineUnavailable()
-            result = EngineResult(
-                data={
-                    "text": await self._text(
-                        _text_input(data),
-                        language,
-                        metadata,
-                        text_cap["runtime"]["model"],
-                    )
-                }
-            )
-            capability = text_cap
+            return await self._voice_or_text(data, language, metadata, text_cap)
         return result, capability

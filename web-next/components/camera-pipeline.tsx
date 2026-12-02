@@ -5,6 +5,14 @@ import { pipelinePending } from "../lib/camera-pipeline";
 import { Button, Field, Pill, Select } from "./primitives";
 import styles from "../rider.module.css";
 
+const presenceLabels: Readonly<Record<string, string>> = {
+  awaiting_observation: "pipeline.presence.waiting",
+  presence_voice_played: "pipeline.presence.played",
+  gesture_accepted: "pipeline.presence.gesture",
+  playback_voice_has_priority: "pipeline.presence.voicePriority",
+  presence_voice_skipped: "pipeline.presence.skipped",
+};
+
 export function CameraPipelineControls({ client, t }: { client: RiderClient; t: Translator }) {
   const pipeline = client.pipeline, status = pipeline.status;
   if (pipeline.supported === false) return <p className={styles.hint}>{t("pipeline.legacy")}</p>;
@@ -32,6 +40,9 @@ export function CameraPipelineControls({ client, t }: { client: RiderClient; t: 
     </div>
     <p className={styles.small}>{t("pipeline.piAuthority")} · r{status.revision} · {t("pipeline.stages")}: {stages.join(", ") || "—"}</p>
     {status.profile.analysis_location === "local" && <p className={styles.hint}>{t("pipeline.localHint")}</p>}
+    {status.presence_reaction && <p className={styles.small}><output>
+      {t("pipeline.presence.label")} · {t(presenceLabels[status.presence_reaction] ?? "pipeline.presence.unavailable")}
+    </output></p>}
     {pipeline.error && <p className={styles.hint} role="alert">{t("pipeline.failure")} · <code>{pipeline.error}</code></p>}
   </div>;
 }

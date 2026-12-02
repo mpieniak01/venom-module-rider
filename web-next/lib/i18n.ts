@@ -551,6 +551,13 @@ export const messages = {
   "pipeline.loading": ["Odczytywanie profilu kamery z Pi…", "Reading camera profile from Pi…", "Kameraprofil von Pi wird gelesen…"],
   "pipeline.readFailed": ["Nie udało się odczytać profilu kamery.", "Camera profile could not be read.", "Kameraprofil konnte nicht gelesen werden."],
   "pipeline.failure": ["Nie udało się zmienić toru kamery", "Camera pipeline change failed", "Änderung der Kamerapipeline fehlgeschlagen"],
+  "pipeline.presence.label": ["Reakcja na obecność", "Presence reaction", "Reaktion auf Anwesenheit"],
+  "pipeline.presence.waiting": ["Oczekiwanie na obserwację", "Waiting for an observation", "Warten auf eine Beobachtung"],
+  "pipeline.presence.played": ["Odtworzono powitanie", "Greeting played", "Begrüßung abgespielt"],
+  "pipeline.presence.gesture": ["Przyjęto gest", "Gesture accepted", "Geste angenommen"],
+  "pipeline.presence.voicePriority": ["Pierwszeństwo rozmowy", "Conversation takes priority", "Gespräch hat Vorrang"],
+  "pipeline.presence.skipped": ["Pominięto powitanie", "Greeting skipped", "Begrüßung übersprungen"],
+  "pipeline.presence.unavailable": ["Reakcja niedostępna", "Reaction unavailable", "Reaktion nicht verfügbar"],
   "pipeline.streamFailed": ["Brak bieżącego streamu — ponawianie połączenia.", "No current stream — reconnecting.", "Kein aktueller Stream — Verbindung wird wiederhergestellt."],
 
   "analysis.fx": ["Ogniskowa fx / szerokość", "Focal fx / width", "Brennweite fx / Breite"],

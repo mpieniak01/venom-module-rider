@@ -815,3 +815,87 @@ async def test_captured_turn_cleanup_survives_failed_or_cancelled_preparation(
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         await service.close()
+
+
+@pytest.mark.asyncio
+async def test_personality_greeting_uses_the_pi_voice_lease_and_language(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from venom_core.config import SETTINGS
+
+    from venom_module_rider.engines import VenomEngines
+
+    monkeypatch.setattr(SETTINGS, "AGENT_PERSONALITY_STYLE", "professional")
+    monkeypatch.setattr(SETTINGS, "AGENT_PERSONALITY_LANGUAGE", "de")
+    engine = VenomEngines(None)
+    generate = AsyncMock(return_value="Normal answer")
+    monkeypatch.setattr(engine, "_text", generate)
+    capability = {
+        "available": True,
+        "runtime": {"provider": "ollama", "model": "fixture"},
+    }
+    reply, selected = await engine._voice_or_text(
+        b"Dzien dobry!", "pl", {"client_id": "voice"}, capability
+    )
+    assert reply.data["text"] == "Dzień dobry. W czym mogę pomóc?"
+    assert reply.data["response_source"] == "personality_greeting"
+    assert selected["runtime"]["provider"] == "local_rule"
+    generate.assert_not_awaited()
+
+    reply, selected = await engine._voice_or_text(
+        b"Dzien dobry, sprawdz stan.", "pl", {"client_id": "voice"}, capability
+    )
+    assert reply.data["text"] == "Normal answer"
+    generate.assert_awaited_once()
+    assert selected is capability
+
+
+@pytest.mark.asyncio
+async def test_voice_greeting_bypasses_unavailable_model_and_inference_queue(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from venom_core.config import SETTINGS
+
+    from venom_module_rider.engines import VenomEngines
+
+    monkeypatch.setattr(SETTINGS, "AGENT_PERSONALITY_STYLE", "professional")
+    engine = VenomEngines(None)
+    capabilities = AsyncMock(
+        return_value={
+            "config_revision": "fixed",
+            "tasks": {
+                "text.respond": {"available": False, "reason": "engine_unavailable"}
+            },
+        }
+    )
+    monkeypatch.setattr(engine, "capabilities", capabilities)
+    monkeypatch.setattr(engine, "revision", AsyncMock(return_value="fixed"))
+    service = ComputeService(engine)
+    try:
+        job = request(service, client="voice")
+        result = await service.submit("pi", job, b"Dzien dobry!", "text/plain")
+        assert result["state"] == "succeeded"
+        assert result["data"]["text"] == "Dzień dobry. W czym mogę pomóc?"
+        assert result["runtime"]["provider"] == "local_rule"
+        observed = await service.observe("pi", job.job_id)
+        assert observed["state"] == "succeeded"
+        assert observed["data"] == result["data"]
+        assert service.voice_busy("pi")
+        assert not service.pending
+        assert service.worker is None
+        capabilities.assert_not_awaited()
+
+        for client, payload in (
+            ("voice", b"Dzien dobry, sprawdz stan."),
+            ("cli", b"Dzien dobry!"),
+        ):
+            new_job = request(
+                service, client=client, job_id=f"{client}-next", sequence=1
+            )
+            with pytest.raises(RiderError, match="compute_engine_unavailable"):
+                await service.submit("pi", new_job, payload, "text/plain")
+        assert capabilities.await_count == 2
+    finally:
+        await service.close()
