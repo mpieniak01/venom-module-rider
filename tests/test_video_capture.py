@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import os
 from types import SimpleNamespace
 
 import httpx
@@ -100,7 +101,7 @@ def client_for(wire, calls, pipeline=None, stall=False):
 
 @pytest.mark.asyncio
 async def test_get_only_record_extract_identical_bytes_and_import_contract(
-    tmp_path, payload
+    tmp_path, payload, monkeypatch, capsys
 ):
     calls = []
     wire = part(payload) + part(payload, 3) + b"--rider--\r\n"
@@ -114,7 +115,10 @@ async def test_get_only_record_extract_identical_bytes_and_import_contract(
     assert (root / "capture.mjpeg").read_bytes() == payload + payload
     assert all((method == "GET" for method, _ in calls))
     assert len(calls) == 3
-    out = video.extract(root, tmp_path / "extracted")
+    monkeypatch.chdir(tmp_path)
+    assert video.main(["extract", "recorded", "--output", "extracted"]) == 0
+    out = tmp_path / "extracted"
+    assert json.loads(capsys.readouterr().out) == {"output": str(out)}
     manifest = json.loads((out / "manifest.json").read_text())
     SampleArchive._validate_manifest(manifest)
     assert len(manifest["samples"]) == 2
@@ -316,3 +320,74 @@ async def test_recorder_uses_normalized_loopback_without_proxy(monkeypatch):
     assert seen["base_url"] == "http://127.0.0.1:8800"
     assert seen["trust_env"] is False
     assert seen["follow_redirects"] is False
+
+
+@pytest.mark.parametrize(
+    "filename", ["recording.json", "frames.jsonl", "capture.mjpeg"]
+)
+@pytest.mark.asyncio
+async def test_extract_rejects_recording_members_linked_outside_source(
+    tmp_path, payload, filename
+):
+    async with client_for(part(payload), []) as client:
+        root = await video.record(client, tmp_path / "recorded")
+    member = root / filename
+    outside = tmp_path / filename
+    member.rename(outside)
+    member.symlink_to(outside)
+
+    output = tmp_path / "extracted"
+    with pytest.raises(ValueError, match="recording_input_file"):
+        video.extract(root, output)
+    assert not output.exists()
+
+
+@pytest.mark.asyncio
+async def test_extract_rejects_linked_or_parent_traversing_source(tmp_path, payload):
+    async with client_for(part(payload), []) as client:
+        root = await video.record(client, tmp_path / "recorded")
+    linked = tmp_path / "linked"
+    linked.symlink_to(root, target_is_directory=True)
+    output = tmp_path / "extracted"
+
+    with pytest.raises(OSError):
+        video.extract(linked, output)
+    with pytest.raises(ValueError, match="secure_output_directory"):
+        video.extract(root / ".." / root.name, output)
+    assert not output.exists()
+
+
+@pytest.mark.asyncio
+async def test_extract_rejects_non_regular_capture_without_waiting_for_a_writer(
+    tmp_path, payload
+):
+    async with client_for(part(payload), []) as client:
+        root = await video.record(client, tmp_path / "recorded")
+    capture = root / "capture.mjpeg"
+    capture.unlink()
+    os.mkfifo(capture)
+    output = tmp_path / "extracted"
+
+    with pytest.raises(ValueError, match="recording_input_file"):
+        video.extract(root, output)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "filename,reason",
+    [
+        ("recording.json", "recording_manifest_size"),
+        ("frames.jsonl", "recording_journal_size"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_extract_bounds_both_metadata_files(tmp_path, payload, filename, reason):
+    async with client_for(part(payload), []) as client:
+        root = await video.record(client, tmp_path / "recorded")
+    with (root / filename).open("r+b") as member:
+        member.truncate(video._MAX_RECORDING_METADATA + 1)
+    output = tmp_path / "extracted"
+
+    with pytest.raises(ValueError, match=reason):
+        video.extract(root, output)
+    assert not output.exists()

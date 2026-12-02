@@ -66,6 +66,10 @@ Po zakończeniu (wstaw ścieżkę zwróconą przez record):
 .venv/bin/python -m venom_module_rider.video_capture extract /ścieżka/zapisu --output /nowa/ścieżka/klatek
 ```
 
+Import czyta trzy zwykłe pliki z wybranego katalogu zapisu. Użyj ścieżki
+bezwzględnej lub względnej bez `..` i bez dowiązań symbolicznych. Limit
+`recording.json` i `frames.jsonl` wynosi 32 MiB na plik.
+
 Powstają `frames/*.jpg`, manifest importu istniejącego archiwum i pomocnicze
 `replay-manifest.json`/`transport.json` dla dotychczasowego replay depth.
 JPEG są weryfikowane SHA i wyodrębniane bez dekodowania/rekompresji;
