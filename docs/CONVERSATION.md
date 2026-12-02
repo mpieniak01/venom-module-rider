@@ -133,7 +133,9 @@ are independent of Pi audio playback/capture.
 Save the personality settings in Venom and restart its backend to apply them.
 The module starts the presence worker from the profile loaded at startup.
 
-A configured host personality supplies a short response to standalone greetings on authenticated Pi voice leases. Playback uses the active Pi voice language. Ordinary requests and scoped conversation tools follow the current flow.
+A configured host personality supplies a short response to standalone greetings on authenticated Pi voice leases. Playback uses the active Pi voice language.
+
+On hosts with operator preferences, an ordinary transcribed request from the selected Pi can use the language, length and format saved in Venom. Manage those preferences in Venom's local chat or **Configuration → Personality**. A Pi voice lease delegates text generation to the host. The installed TTS voice determines playback pronunciation.
 
 With the host's optional face reaction enabled, the selected device can acknowledge a person's arrival through an already running LCD renderer. The camera must expose fresh person observations from an active local detector. The module waits for confirmed absence and distinct positive observations, then sends a single bounded blink request. It drops a stale observation or a retired device session. Camera and LCD services remain under operator control. While disconnected, existing Pi behavior continues independently.
 

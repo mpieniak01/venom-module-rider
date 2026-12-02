@@ -233,6 +233,54 @@ async def test_text_reuses_simple_service_without_tools(adapter, monkeypatch):
     assert requests[0].model == "scene-model"
 
 
+@pytest.mark.parametrize(
+    ("client", "device_id", "mode", "switching", "host_voice", "uses_voice"),
+    [
+        ("voice", "rider", "device", False, True, True),
+        ("voice", "rider", "device", False, False, False),
+        ("cli", "rider", "device", False, True, False),
+        ("voice", "other", "device", False, True, False),
+        ("voice", "rider", "demo", False, True, False),
+        ("voice", "rider", None, False, True, False),
+        ("voice", "rider", "device", True, True, False),
+    ],
+)
+async def test_voice_preferences_use_raw_transcript_on_the_selected_device(
+    adapter, monkeypatch, client, device_id, mode, switching, host_voice, uses_voice
+):
+    engine, _, _ = adapter
+    if mode is not None:
+        engine.app.state.rider = SimpleNamespace(
+            device=SimpleNamespace(id="rider", mode=mode), switching=switching
+        )
+    requests = []
+    events = ['event: content\ndata: {"text":"Reply"}\n\n']
+    install_text_service(monkeypatch, events, requests)
+    service = sys.modules["venom_core.services.llm_simple_service"]
+    voice_calls = []
+
+    async def stream_voice(request, *, voice_input_language):
+        voice_calls.append((request.content, voice_input_language))
+        return await service.stream_simple_chat(request)
+
+    if host_voice:
+        service.stream_operator_voice_chat = stream_voice
+    result = await engine._text(
+        "Odpowiedz po angielsku",
+        "pl",
+        {"client_id": client, "device_id": device_id, "session_id": "voice-session"},
+        "scene-model",
+    )
+    assert result == "Reply"
+    assert requests[0].session_id == "voice-session"
+    if uses_voice:
+        assert voice_calls == [("Odpowiedz po angielsku", "pl")]
+        assert requests[0].content == "Odpowiedz po angielsku"
+    else:
+        assert voice_calls == []
+        assert requests[0].content == "Respond only in Polish.\nOdpowiedz po angielsku"
+
+
 async def test_shared_adapter_selection_is_used_for_probe_and_revision(
     adapter, monkeypatch
 ):
