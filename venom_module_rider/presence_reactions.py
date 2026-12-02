@@ -1,14 +1,18 @@
-"""Translate fresh, opt-in presence observations into one bounded LCD gesture."""
+"""Translate fresh presence observations into opt-in face and speech reactions."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import time
+import uuid
 from dataclasses import dataclass
 
 from venom_core.core.module_data_policy import ensure_module_mutation_allowed
 from venom_core.services.agent_personality import current_personality
 
+from .client import PRESENCE_PLAYBACK_PATH, cancel_playback
+from .engines import AUDIO_SYNTHESIZE, EngineError
 from .errors import RiderError
 
 _FACE_EVENT = "/api/face-studio/runtime/event"
@@ -16,6 +20,23 @@ _POLL_SECONDS = 1.0
 _MAX_AGE_MS = 1500
 _MIN_ABSENCE_SECONDS = 1.5
 _MIN_REPEAT_SECONDS = 15.0
+_SPEECH_DELAY_SECONDS = 1.2
+_SPEECH_BUDGET_SECONDS = 8.0
+
+
+@dataclass(frozen=True)
+class PresenceSample:
+    camera_session: str
+    sequence: int
+    captured_monotonic_ns: int
+    present: bool
+
+    def binding(self) -> dict:
+        return {
+            "camera_session": self.camera_session,
+            "sequence": self.sequence,
+            "captured_monotonic_ns": self.captured_monotonic_ns,
+        }
 
 
 @dataclass
@@ -51,9 +72,10 @@ class PresenceWindow:
 
 
 class PresenceReactions:
-    def __init__(self, domain, *, clock=time.monotonic):
+    def __init__(self, domain, *, compute=None, clock=time.monotonic):
         self.domain = domain
         self.clock = clock
+        self.compute = compute
         self.binding: tuple[str, int] | None = None
         self.window = PresenceWindow()
         self.last_attempt = float("-inf")
@@ -73,15 +95,42 @@ class PresenceReactions:
         ensure_module_mutation_allowed(
             module_id="rider", operation_name="personality_face"
         )
-        started = self.clock()
-        pipeline = await domain.pipeline(force=True)
-        if binding != (domain.session, domain.epoch) or domain.switching:
-            return
-        sample = pipeline.get("person_presence")
-        if not isinstance(sample, dict) or pipeline.get("state") != "active":
+        observation = await self._observe(binding)
+        if observation is None:
             self.window = PresenceWindow()
             self.last_result = "presence_unavailable"
             return
+        now = self.clock()
+        if not self.window.observe(
+            observation.camera_session, observation.sequence, observation.present, now
+        ):
+            return
+        if now - self.last_attempt < _MIN_REPEAT_SECONDS:
+            self.last_result = "rate_limited"
+            return
+        self.last_attempt = now
+        profile = current_personality()
+        speech = profile.presence_greeting()
+        await self._gesture(binding, observation)
+        if speech is not None:
+            self.last_result = await self._speak(
+                binding, observation, profile.revision, speech
+            )
+
+    def _current(self, binding):
+        return (
+            binding == (self.domain.session, self.domain.epoch)
+            and not self.domain.switching
+        )
+
+    async def _observe(self, binding) -> PresenceSample | None:
+        started = self.clock()
+        pipeline = await self.domain.pipeline(force=True)
+        if not self._current(binding):
+            return None
+        sample = pipeline.get("person_presence")
+        if not isinstance(sample, dict) or pipeline.get("state") != "active":
+            return None
         session, sequence, captured, age, present = (
             sample.get("camera_session"),
             sample.get("sequence"),
@@ -89,7 +138,6 @@ class PresenceReactions:
             sample.get("age_ms"),
             sample.get("present"),
         )
-        now = self.clock()
         if (
             not isinstance(session, str)
             or not session
@@ -101,34 +149,135 @@ class PresenceReactions:
             or isinstance(age, bool)
             or not isinstance(age, (int, float))
             or not 0 <= age < _MAX_AGE_MS
-            or age + (now - started) * 1000 >= _MAX_AGE_MS
+            or age + (self.clock() - started) * 1000 >= _MAX_AGE_MS
             or type(present) is not bool
         ):
-            self.window = PresenceWindow()
-            self.last_result = "presence_unavailable"
+            return None
+        return PresenceSample(session, sequence, captured, present)
+
+    async def _gesture(self, binding, observation):
+        try:
+            result = await asyncio.wait_for(
+                self.domain.mutate(
+                    _FACE_EVENT,
+                    {"intent": "person_presence", **observation.binding()},
+                    binding[0],
+                ),
+                timeout=1.2,
+            )
+        except (RiderError, TimeoutError):
+            self.last_result = "gesture_unavailable"
             return
-        if not self.window.observe(session, sequence, present, now):
-            return
-        if now - self.last_attempt < _MIN_REPEAT_SECONDS:
-            self.last_result = "rate_limited"
-            return
-        self.last_attempt = now
-        result = await domain.mutate(
-            _FACE_EVENT,
-            {
-                "intent": "person_presence",
-                "camera_session": session,
-                "sequence": sequence,
-                "captured_monotonic_ns": captured,
-            },
-            binding[0],
-        )
-        if binding == (domain.session, domain.epoch):
+        if self._current(binding):
             self.last_result = (
                 "gesture_accepted"
                 if result.get("data", {}).get("ok") is True
                 else "gesture_unavailable"
             )
+
+    async def _speak(self, binding, observation, profile_revision, speech):
+        if self.compute is None:
+            return "presence_voice_unavailable"
+        try:
+            async with asyncio.timeout(_SPEECH_BUDGET_SECONDS):
+                return await self._speak_current(
+                    binding, observation, profile_revision, speech
+                )
+        except (EngineError, RiderError) as error:
+            return error.code
+        except TimeoutError:
+            return "presence_voice_expired"
+
+    async def _speak_current(self, binding, observation, profile_revision, speech):
+        # Give an immediate utterance time to start before reserving the speaker.
+        await asyncio.sleep(_SPEECH_DELAY_SECONDS)
+        sample = await self._refresh_speech(binding, observation, profile_revision)
+        if sample is None:
+            return "presence_voice_skipped"
+        assert self.compute is not None
+        language, text = speech
+        audio = await self.compute.engines.execute(
+            AUDIO_SYNTHESIZE, {"language": language}, text.encode(), {}
+        )
+        if not audio.binary:
+            return "presence_voice_unavailable"
+        sample = await self._refresh_speech(binding, sample, profile_revision)
+        if sample is None:
+            return "presence_voice_skipped"
+        return await self._play(binding, sample, audio.binary, profile_revision)
+
+    async def _refresh_speech(self, binding, observation, profile_revision):
+        if (
+            not self._current(binding)
+            or current_personality().revision != profile_revision
+        ):
+            return None
+        device = self.domain.device
+        assert self.compute is not None
+        if device is None or self.compute.voice_busy(device.id):
+            return None
+        sample = await self._observe(binding)
+        if (
+            sample is None
+            or not sample.present
+            or sample.camera_session != observation.camera_session
+            or sample.sequence < observation.sequence
+            or current_personality().revision != profile_revision
+            or self.compute.voice_busy(device.id)
+        ):
+            return None
+        return sample
+
+    async def _play(
+        self, binding, sample: PresenceSample, audio: bytes, profile_revision
+    ):
+        domain = self.domain
+        client = domain.transport()
+        playback_id = uuid.uuid4().hex
+        task = asyncio.create_task(
+            client.json(
+                PRESENCE_PLAYBACK_PATH,
+                method="POST",
+                body=audio,
+                headers={
+                    "Content-Type": "audio/wav",
+                    "X-Rider-Playback-Id": playback_id,
+                    "X-Rider-Playback-TTL-Ms": "4500",
+                    "X-Rider-Presence": json.dumps(
+                        sample.binding(), separators=(",", ":")
+                    ),
+                },
+            )
+        )
+        domain.operations.add(task)
+        confirmed = False
+        try:
+            while not task.done():
+                await asyncio.wait({task}, timeout=0.1)
+                if (
+                    not self._current(binding)
+                    or current_personality().revision != profile_revision
+                ):
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    return "presence_voice_skipped"
+            result = await task
+            confirmed = result.get("data", {}).get("state") == "played"
+            return (
+                "presence_voice_played" if confirmed else "presence_voice_unavailable"
+            )
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if current is None or current.cancelling():
+                raise
+            return "presence_voice_skipped"
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            domain.operations.discard(task)
+            if not confirmed:
+                await cancel_playback(client, playback_id)
 
     async def run(self):
         while current_personality().reacts_to_presence():

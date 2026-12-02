@@ -113,6 +113,29 @@ class ComputeService:
             "rejected": 0,
         }
 
+    def voice_busy(self, device_id: str) -> bool:
+        """Recent activity on the current authenticated voice lease takes priority."""
+        lease = self.leases.get((device_id, "voice"))
+        if lease is None:
+            return False
+        cutoff = time.monotonic() - 2.5
+        return any(
+            job.device_id == device_id
+            and job.request.session_id == lease.session_id
+            and job.request.task
+            in {
+                AUDIO_TRANSCRIBE,
+                CONVERSATION_RESPOND,
+                "text.respond",
+                "audio.synthesize",
+            }
+            and (job.finished is None or job.finished >= cutoff)
+            and not (
+                job.request.task == AUDIO_TRANSCRIBE and job.data.get("silence") is True
+            )
+            for job in self.jobs.values()
+        )
+
     async def capabilities(self):
         self._available()
         state = await self.engines.capabilities()

@@ -16,7 +16,7 @@ from venom_core.services.conversation_providers import (
     current_conversation_context,
 )
 
-from .client import PiClient
+from .client import PiClient, cancel_playback
 from .conversation_tools import RiderSkill, ToolCall, parse_request
 from .errors import RiderError
 
@@ -369,18 +369,7 @@ class RiderConversation:
         """Cancel unfinished playback; caller cancellation must still propagate."""
         if not scope.playback_id or not scope.playback_transport:
             return
-        try:
-            await asyncio.wait_for(
-                scope.playback_transport.json(
-                    "/api/voice/playback/cancel",
-                    method="POST",
-                    body={"playback_id": scope.playback_id},
-                    stop=True,
-                ),
-                timeout=1.5,
-            )
-        except (TimeoutError, RiderError):
-            pass
+        await cancel_playback(scope.playback_transport, scope.playback_id)
 
     async def _execute(self, scope, call):
         """Run the scoped tool separately from the caller's cancellation."""

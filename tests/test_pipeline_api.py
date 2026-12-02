@@ -922,3 +922,137 @@ async def test_personality_presence_uses_current_device_and_never_replays(monkey
     await frame(9, True)
     await frame(10, True)
     assert mutate.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "voice_phase", [None, "before_tts", "during_tts", "disconnect"]
+)
+async def test_presence_speech_has_one_delivery_and_yields_to_voice_turn(
+    monkeypatch, voice_phase
+):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from venom_core.services.agent_personality import AgentPersonality
+
+    from venom_module_rider import presence_reactions
+
+    now = 0.0
+    busy = Mock(return_value=voice_phase == "before_tts")
+    client = SimpleNamespace(json=AsyncMock(return_value={"data": {"state": "played"}}))
+    domain = SimpleNamespace(
+        device=SimpleNamespace(id="pi-bound", mode="device"),
+        session="pi-bound",
+        epoch=1,
+        switching=False,
+        pipeline=AsyncMock(),
+        mutate=AsyncMock(return_value={"data": {"ok": True}}),
+        transport=lambda: client,
+        operations=set(),
+    )
+
+    async def synthesize(*args):
+        if voice_phase == "during_tts":
+            busy.return_value = True
+        if voice_phase == "disconnect":
+            domain.epoch += 1
+        return SimpleNamespace(binary=b"bounded-fixture-wav")
+
+    synth = AsyncMock(side_effect=synthesize)
+    compute = SimpleNamespace(voice_busy=busy, engines=SimpleNamespace(execute=synth))
+    monkeypatch.setattr(
+        presence_reactions, "ensure_module_mutation_allowed", lambda **_: None
+    )
+    monkeypatch.setattr(presence_reactions, "_SPEECH_DELAY_SECONDS", 0)
+    monkeypatch.setattr(
+        presence_reactions,
+        "current_personality",
+        lambda: AgentPersonality("professional", "pl", "face_and_voice"),
+    )
+    reactions = presence_reactions.PresenceReactions(
+        domain, clock=lambda: now, compute=compute
+    )
+    for sequence, present in enumerate((False, False, False, True, True, True), 1):
+        now += 1
+        domain.pipeline.return_value = {
+            "state": "active",
+            "camera_session": "camera",
+            "person_presence": {
+                "camera_session": "camera",
+                "sequence": sequence,
+                "captured_monotonic_ns": sequence * 100,
+                "age_ms": 5,
+                "present": present,
+            },
+        }
+        await reactions.tick()
+    domain.mutate.assert_awaited_once()
+    if voice_phase is not None:
+        client.json.assert_not_awaited()
+        if voice_phase == "before_tts":
+            synth.assert_not_awaited()
+        return
+    synth.assert_awaited_once()
+    assert synth.call_args.args[0:2] == ("audio.synthesize", {"language": "pl"})
+    client.json.assert_awaited_once()
+    assert client.json.call_args.args == ("/api/voice/playback/presence",)
+    assert client.json.call_args.kwargs["body"] == b"bounded-fixture-wav"
+    headers = client.json.call_args.kwargs["headers"]
+    assert json.loads(headers["X-Rider-Presence"]) == {
+        "camera_session": "camera",
+        "sequence": 5,
+        "captured_monotonic_ns": 500,
+    }
+    assert not domain.operations
+    assert reactions.last_result == "presence_voice_played"
+
+
+@pytest.mark.asyncio
+async def test_switch_during_presence_playback_cancels_the_original_id(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from venom_core.services.agent_personality import AgentPersonality
+
+    from venom_module_rider import presence_reactions
+
+    profile = AgentPersonality("friendly", "en", "face_and_voice")
+    monkeypatch.setattr(presence_reactions, "current_personality", lambda: profile)
+    accepted = asyncio.Event()
+    cancellation = AsyncMock()
+
+    async def request(path, **metadata):
+        if path.endswith("/presence"):
+            accepted.set()
+            await asyncio.Event().wait()
+        await cancellation(path, **metadata)
+
+    transport = SimpleNamespace(json=AsyncMock(side_effect=request))
+    domain = SimpleNamespace(
+        session="previous",
+        epoch=1,
+        switching=False,
+        transport=lambda: transport,
+        operations=set(),
+    )
+    reactions = presence_reactions.PresenceReactions(domain)
+    sample = presence_reactions.PresenceSample("camera", 3, 5, True)
+    work = asyncio.create_task(
+        reactions._play(("previous", 1), sample, b"example", profile.revision)
+    )
+    await asyncio.wait_for(accepted.wait(), timeout=1)
+    domain.switching = True
+    assert await asyncio.wait_for(work, timeout=1) == "presence_voice_skipped"
+    request_id = transport.json.call_args_list[0].kwargs["headers"][
+        "X-Rider-Playback-Id"
+    ]
+    cancellation.assert_awaited_once_with(
+        "/api/voice/playback/cancel",
+        method="POST",
+        body={"playback_id": request_id},
+        stop=True,
+    )
+    assert not domain.operations

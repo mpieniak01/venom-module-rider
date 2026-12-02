@@ -115,12 +115,13 @@ async def lifespan(app):
     presence_task = None
     app.state.rider_presence_reactions = None
     if (
-        getattr(SETTINGS, "AGENT_PERSONALITY_PRESENCE", "off") == "face"
+        getattr(SETTINGS, "AGENT_PERSONALITY_PRESENCE", "off")
+        in {"face", "face_and_voice"}
         and getattr(SETTINGS, "AGENT_PERSONALITY_STYLE", "off") != "off"
     ):
         from ..presence_reactions import PresenceReactions
 
-        reactions = PresenceReactions(service)
+        reactions = PresenceReactions(service, compute=compute)
         app.state.rider_presence_reactions = reactions
         presence_task = asyncio.create_task(reactions.run())
     try:
