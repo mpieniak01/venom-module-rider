@@ -59,7 +59,7 @@ def _temporal_allows_arc(temporal):
     )
 
 
-def _qualifying_sample(run, result, signals, temporal, side):
+def usable_scan_view(run, result, signals, temporal):
     # The existing collision planner has verified the geometry identity
     # and mirrored the paths when it issues one of these clear reasons.
     return (
@@ -68,7 +68,7 @@ def _qualifying_sample(run, result, signals, temporal, side):
         and run.frame.motion_phase == "ready"
         and result.get("raw_state", result["state"]) == "clear"
         and _no_recess(result)
-        and all(_clear_path(result["paths"], key) for key in ("center", "guard", side))
+        and all(_clear_path(result["paths"], key) for key in ("center", "guard"))
         and _temporal_allows_arc(temporal)
     )
 
@@ -109,7 +109,8 @@ def qualify_scan(run, result, signals, temporal, source):
     count = (
         _append_sample(run, source)
         if not scan["granted"]
-        and _qualifying_sample(run, result, signals, temporal, request.side)
+        and usable_scan_view(run, result, signals, temporal)
+        and _clear_path(result["paths"], request.side)
         else 0
     )
     granted = count >= CLEAR_FRAMES

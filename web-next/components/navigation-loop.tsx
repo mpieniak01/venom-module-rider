@@ -429,6 +429,7 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
                 {journey.active&&journey.recon.phase&&t("recon.phase."+journey.recon.phase)+(journey.recon.side?" · "+t("recon.side."+journey.recon.side):"")}
                 {journey.active&&journey.recon.phase&&" · "}
                 {t("reconProgress",{duration:formatNumber(journey.recon.duration,language),segments:formatNumber(journey.recon.segments,language),turns:formatNumber(journey.recon.turns,language)})}
+                {journey.recon.places!==null&&journey.recon.revisits!==null&&<><br/>{t("reconPlaces",{places:formatNumber(journey.recon.places,language),revisits:formatNumber(journey.recon.revisits,language)})}</>}
               </span>}
             </output>
             <div className={styles.loopActions}>

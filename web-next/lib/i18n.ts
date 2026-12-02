@@ -458,6 +458,7 @@ export const messages = {
   "reconStart": ["Rozpocznij rekonesans", "Start reconnaissance", "Erkundung starten"],
   "reconPlan": ["Rekonesans do {duration} s. Krótkie odcinki i sprawdzanie wolnych odgałęzień.", "Reconnaissance for up to {duration} s. Short drives and checks for clear branches.", "Erkundung für bis zu {duration} s. Kurze Fahrabschnitte und freie Abzweigungen prüfen."],
   "reconProgress": ["Limit {duration} s · Odcinki {segments} · Skręty zwiadowcze {turns}", "Limit {duration} s · Segments {segments} · Survey turns {turns}", "Limit {duration} s · Abschnitte {segments} · Erkundungskurven {turns}"],
+  "reconPlaces": ["Zapamiętane widoki {places} · Rozpoznane powroty {revisits}", "Remembered views {places} · Recognized revisits {revisits}", "Gespeicherte Ansichten {places} · Erkannte Wiederbesuche {revisits}"],
   "recon.phase.advance": ["Przejazd odcinka", "Driving a segment", "Abschnitt fahren"],
   "recon.phase.scan": ["Sprawdzanie kierunku", "Checking direction", "Richtung prüfen"],
   "recon.phase.settling": ["Ocena obrazu po skręcie", "Checking the image after steering", "Bild nach der Kurve prüfen"],

@@ -37,7 +37,7 @@ async page => {
         journey={version:1,id:"journey-"+serial,active:true,state:"forward",reason:"clear",elapsed_s:35,maneuver_epoch:2};
         if(body.recon){
           check(reconHost&&reconPi&&body.recon.version===1&&body.recon.duration_s===55,"unexpected reconnaissance request");
-          journey={...journey,state:"waiting",reason:"recon_scanning",recon:{...body.recon,phase:"scan",scan_id:3,side:"left",segments:2,turns:1}};
+          journey={...journey,state:"waiting",reason:"recon_scanning",recon:{...body.recon,phase:"scan",scan_id:3,side:"left",segments:2,turns:1,places:3,revisits:2}};
         }
         return json({ok:true,meta:{},data:{ok:true,config:policy}});
       }
@@ -125,6 +125,8 @@ async page => {
     await start.click();
     await wait(()=>journey.active&&!!journey.recon,"recon did not start");
     await wait(async()=>(await page.getByTestId("recon-progress").innerText()).includes("55"),"Pi reconnaissance progress missing");
+    const memory=(await page.getByTestId("recon-progress").innerText()).split("\n").at(-1);
+    check(memory.includes("3")&&memory.includes("2"),"Pi view memory counters missing");
     await page.setViewportSize({width:390,height:844});
     check(await page.getByTestId("recon-progress").isVisible(),"mobile reconnaissance progress missing");
     check(!await page.getByTestId("rider-page").evaluate(el=>el.scrollWidth>el.clientWidth+1),"mobile reconnaissance controls overflow");

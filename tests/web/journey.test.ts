@@ -123,7 +123,7 @@ test("explicit reconnaissance requires both capabilities, accepted steering mode
 test("recon status identifies live survey progress and preserves the completed outcome",()=>{
   const recon={version:1,duration_s:45,phase:"scan",scan_id:3,side:"left",segments:2,turns:1};
   const journey={version:1,id:"survey",active:true,state:"waiting",elapsed_s:15,recon};
-  assert.deepEqual(journeyView({journey}).recon,{duration:45,phase:"scan",side:"left",segments:2,turns:1});
+  assert.deepEqual(journeyView({journey}).recon,{duration:45,phase:"scan",side:"left",segments:2,turns:1,places:null,revisits:null});
   assert.equal(journeyView({stale:true,journey}).phase,"unknown");
   const completed=journeyView({last_trial:{journey:{...journey,active:false,state:"completed",reason:"recon_time_limit"}}});
   assert.equal(completed.phase,"completed");

@@ -52,6 +52,8 @@ function readRecon(journey: JsonRecord) {
     side: side === "left" || side === "right" ? side : "",
     segments: counter(recon.segments),
     turns: counter(recon.turns),
+    places: counter(recon.places),
+    revisits: counter(recon.revisits),
   };
 }
 

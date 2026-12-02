@@ -18,6 +18,7 @@ from .journey import planner_history, record_result
 from .model_resources import model_operation
 from .motion_limits import MAX_DECISION_MS
 from .recon import begin_scan, expire_scan, qualify_scan
+from .recon_places import expire_view, remember_view
 from .sector_trend import update as sector_trend
 from .steering import plan as steering_plan
 from .vision_overlay import preview_sectors
@@ -730,6 +731,7 @@ class VisionLoop:
             if run.identity in self.temporal_runs:
                 self.temporal_runs[run.identity].reset()
             expire_scan(run.state, response.get("motion_reason"))
+            expire_view(run, response)
             response.update(
                 state="unknown",
                 reason="vision_decision_expired",
@@ -816,6 +818,13 @@ class VisionLoop:
         planned_action = signals.action
         _apply_temporal_decision(run, result, signals, temporal)
         _reconcile_guidance(run, result, signals, planned_action, guidance_prior)
+        if frame.recon is not None:
+            available_ms = (
+                frame.deadline_ms - frame.age_ms - (self.clock() - run.now) * 1000
+            )
+            remember_view(
+                run, result, signals, temporal, payload, source_reference, available_ms
+            )
         qualify_scan(run, result, signals, temporal, source_reference)
         record_result(run.state, frame, signals.action, result)
         journey_result = (
