@@ -1010,10 +1010,11 @@ async def test_presence_speech_has_one_delivery_and_yields_to_voice_turn(
 
 
 @pytest.mark.asyncio
-async def test_switch_during_presence_playback_cancels_the_original_id(monkeypatch):
+@pytest.mark.parametrize("interrupt", ["select_another_pi", "voice_turn"])
+async def test_presence_playback_cancels_the_original_id(monkeypatch, interrupt):
     import asyncio
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, Mock
 
     from venom_core.services.agent_personality import AgentPersonality
 
@@ -1031,20 +1032,27 @@ async def test_switch_during_presence_playback_cancels_the_original_id(monkeypat
         await cancellation(path, **metadata)
 
     transport = SimpleNamespace(json=AsyncMock(side_effect=request))
+    busy = Mock(return_value=False)
     domain = SimpleNamespace(
+        device=SimpleNamespace(id="pi-bound"),
         session="previous",
         epoch=1,
         switching=False,
         transport=lambda: transport,
         operations=set(),
     )
-    reactions = presence_reactions.PresenceReactions(domain)
+    reactions = presence_reactions.PresenceReactions(
+        domain, compute=SimpleNamespace(voice_busy=busy)
+    )
     sample = presence_reactions.PresenceSample("camera", 3, 5, True)
     work = asyncio.create_task(
         reactions._play(("previous", 1), sample, b"example", profile.revision)
     )
     await asyncio.wait_for(accepted.wait(), timeout=1)
-    domain.switching = True
+    if interrupt == "voice_turn":
+        busy.return_value = True
+    else:
+        domain.switching = True
     assert await asyncio.wait_for(work, timeout=1) == "presence_voice_skipped"
     request_id = transport.json.call_args_list[0].kwargs["headers"][
         "X-Rider-Playback-Id"
@@ -1056,3 +1064,99 @@ async def test_switch_during_presence_playback_cancels_the_original_id(monkeypat
         stop=True,
     )
     assert not domain.operations
+
+
+@pytest.mark.asyncio
+async def test_presence_stays_on_selected_pi_and_rearms_after_reconnect(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from venom_core.services.agent_personality import AgentPersonality
+
+    from venom_module_rider import presence_reactions
+
+    monkeypatch.setattr(
+        presence_reactions, "ensure_module_mutation_allowed", lambda **_: None
+    )
+    monkeypatch.setattr(
+        presence_reactions,
+        "current_personality",
+        lambda: AgentPersonality("friendly", "pl", "face_and_voice"),
+    )
+    monkeypatch.setattr(presence_reactions, "_SPEECH_DELAY_SECONDS", 0)
+
+    class PresencePi(PiFixture):
+        async def json(self, path, *, method="GET", body=None, **kwargs):
+            if path in {
+                "/api/face-studio/runtime/event",
+                "/api/voice/playback/presence",
+            }:
+                self.calls.append((method, path, body))
+                return {"data": {"ok": True, "state": "played"}}
+            return await super().json(path, method=method, body=body, **kwargs)
+
+    devices = (
+        Device("pi-a", "Pi A", "http://127.0.0.1", "device"),
+        Device("pi-b", "Pi B", "http://127.0.0.2", "device"),
+    )
+    clients = {device.id: PresencePi(device) for device in devices}
+    current_time = 0.0
+    service = RiderService(devices, client_factory=lambda device: clients[device.id])
+    from types import SimpleNamespace
+
+    engines = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(binary=b"wav"))
+    )
+    compute = SimpleNamespace(engines=engines, voice_busy=lambda _: False)
+    reactions = presence_reactions.PresenceReactions(
+        service, clock=lambda: current_time, compute=compute
+    )
+
+    async def frame(sequence, present, camera_session="session"):
+        nonlocal current_time
+        current_time += 1
+        for pi in clients.values():
+            pi.pipeline["camera_session"] = camera_session
+            pi.pipeline["person_presence"] = {
+                "camera_session": camera_session,
+                "sequence": sequence,
+                "captured_monotonic_ns": sequence * 100,
+                "age_ms": 5,
+                "present": present,
+            }
+        await reactions.tick()
+
+    def playback(device_id):
+        return [
+            path
+            for method, path, _ in clients[device_id].calls
+            if method == "POST" and path.endswith("/presence")
+        ]
+
+    try:
+        await service.select("pi-a", service.session, persist=False)
+        for sequence in range(1, 6):
+            await frame(sequence, sequence > 3)
+        assert len(playback("pi-a")) == 1
+        assert reactions.current_result == "presence_voice_played"
+        assert not playback("pi-b")
+        assert not clients["pi-b"].calls
+
+        await service.select(None, service.session, persist=False)
+        await frame(6, True)
+        assert reactions.last_result == "device_unavailable"
+        await service.select("pi-b", service.session, persist=False)
+        assert reactions.current_result == "awaiting_observation"
+        clients["pi-b"].supported = False  # Older Pi without a camera contract.
+        await frame(1, True, "old-session")
+        assert reactions.current_result == "presence_unavailable"
+        clients["pi-b"].supported = True
+        await frame(1, True, "new-session")
+        await frame(2, True, "new-session")
+        assert reactions.current_result == "awaiting_observation"
+        assert not playback("pi-b")
+        for sequence in range(3, 8):
+            await frame(sequence, sequence > 5, "new-session")
+        assert len(playback("pi-b")) == len(playback("pi-a")) == 1
+        assert engines.execute.await_count == 2
+    finally:
+        await service.close()

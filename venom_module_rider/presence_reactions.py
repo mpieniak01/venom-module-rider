@@ -81,6 +81,12 @@ class PresenceReactions:
         self.last_attempt = float("-inf")
         self.last_result = "awaiting_observation"
 
+    @property
+    def current_result(self) -> str:
+        return (
+            self.last_result if self._current(self.binding) else "awaiting_observation"
+        )
+
     async def tick(self):
         domain = self.domain
         device = domain.device
@@ -89,6 +95,7 @@ class PresenceReactions:
             self.binding = binding
             self.window = PresenceWindow()
             self.last_attempt = float("-inf")
+            self.last_result = "awaiting_observation"
         if device is None or device.mode != "device" or domain.switching:
             self.last_result = "device_unavailable"
             return
@@ -100,6 +107,8 @@ class PresenceReactions:
             self.window = PresenceWindow()
             self.last_result = "presence_unavailable"
             return
+        if self.window.camera_session != observation.camera_session:
+            self.last_result = "awaiting_observation"
         now = self.clock()
         if not self.window.observe(
             observation.camera_session, observation.sequence, observation.present, now
@@ -233,6 +242,7 @@ class PresenceReactions:
     ):
         domain = self.domain
         client = domain.transport()
+        device_id = domain.device.id if self.compute is not None else None
         playback_id = uuid.uuid4().hex
         task = asyncio.create_task(
             client.json(
@@ -257,6 +267,7 @@ class PresenceReactions:
                 if (
                     not self._current(binding)
                     or current_personality().revision != profile_revision
+                    or (self.compute is not None and self.compute.voice_busy(device_id))
                 ):
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)

@@ -16,6 +16,7 @@ from .errors import RiderError
 
 AUDIO_TRANSCRIBE = "audio.transcribe"
 CONVERSATION_RESPOND = "conversation.respond"
+TEXT_RESPOND = "text.respond"
 
 TERMINAL = {"succeeded", "failed", "cancelled", "expired", "superseded"}
 
@@ -126,7 +127,7 @@ class ComputeService:
             in {
                 AUDIO_TRANSCRIBE,
                 CONVERSATION_RESPOND,
-                "text.respond",
+                TEXT_RESPOND,
                 "audio.synthesize",
             }
             and (job.finished is None or job.finished >= cutoff)
@@ -380,7 +381,18 @@ class ComputeService:
         self._check_submission_order(lease, request, key)
         validate_media(request, payload, mime)
         urgent = turn is not None and turn.urgent
-        capabilities, capability = await self._submission_capabilities(request, urgent)
+        greeting_rule = getattr(self.engines, "voice_greeting", None)
+        greeting = (
+            greeting_rule(payload.decode("utf-8").strip(), request.params.language)
+            if request.task == TEXT_RESPOND
+            and lease.client_id == "voice"
+            and greeting_rule is not None
+            else None
+        )
+        immediate = urgent or greeting is not None
+        capabilities, capability = await self._submission_capabilities(
+            request, immediate
+        )
         # Re-check after the asynchronous capability probe and discard new work
         # if OFF/restart changed the lease while the probe was in flight.
         if self.lease(device_id, request.session_id) is not lease:
@@ -388,9 +400,9 @@ class ComputeService:
         if time.monotonic() - received >= request.ttl_ms / 1000:
             raise RiderError("compute_deadline", 408)
         self._check_submission_order(lease, request, key)
-        self._check_worker_admission(urgent)
+        self._check_worker_admission(immediate)
         self._supersede_frames(device_id, request)
-        if not urgent and len(self.pending) >= LIMITS["max_pending"]:
+        if not immediate and len(self.pending) >= LIMITS["max_pending"]:
             self.counters["rejected"] += 1
             raise RiderError("compute_saturated", 429)
         job = Job(
@@ -412,6 +424,15 @@ class ComputeService:
         self.counters["submitted"] += 1
         if urgent:
             return await self._run_urgent(job, lease, request, payload, turn)
+        if greeting is not None:
+            job.started = time.monotonic()
+            job.data, job.runtime, job.quality = (
+                greeting.data,
+                greeting.runtime,
+                greeting.quality,
+            )
+            self._finish(job, "succeeded")
+            return job.observation()
         self.pending.append(request.job_id)
         if self.worker is None or self.worker.done():
             self.worker = asyncio.create_task(self._run())
@@ -460,9 +481,9 @@ class ComputeService:
         ):
             raise RiderError("compute_session_limit", 429)
 
-    async def _submission_capabilities(self, request, urgent):
-        """Urgent STOP uses only the revision probe, bypassing model capability I/O."""
-        if urgent:
+    async def _submission_capabilities(self, request, immediate):
+        """STOP and local greetings only need the model-independent revision."""
+        if immediate:
             capabilities = {
                 "config_revision": await self.engines.revision(),
                 "tasks": {request.task: {"available": True}},
@@ -603,7 +624,7 @@ class ComputeService:
         job.state, job.started = "running", time.monotonic()
         metadata = job.request.model_dump()
         metadata.update(device_id=job.device_id, content_type=job.mime)
-        if job.request.task in {CONVERSATION_RESPOND, "text.respond"}:
+        if job.request.task in {CONVERSATION_RESPOND, TEXT_RESPOND}:
             lease = self.lease(job.device_id, job.request.session_id)
             metadata["client_id"] = lease.client_id
         if job.request.task == CONVERSATION_RESPOND:
