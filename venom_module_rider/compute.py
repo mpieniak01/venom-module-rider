@@ -580,10 +580,11 @@ class ComputeService:
         job.state, job.started = "running", time.monotonic()
         metadata = job.request.model_dump()
         metadata.update(device_id=job.device_id, content_type=job.mime)
-        if job.request.task == CONVERSATION_RESPOND:
+        if job.request.task in {CONVERSATION_RESPOND, "text.respond"}:
             lease = self.lease(job.device_id, job.request.session_id)
+            metadata["client_id"] = lease.client_id
+        if job.request.task == CONVERSATION_RESPOND:
             metadata.update(
-                client_id=lease.client_id,
                 deadline_monotonic=job.deadline,
                 conversation_revision=job.runtime.get("policy_revision"),
                 conversation_turn=job.conversation_turn,

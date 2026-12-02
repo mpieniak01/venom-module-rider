@@ -815,3 +815,33 @@ async def test_captured_turn_cleanup_survives_failed_or_cancelled_preparation(
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         await service.close()
+
+
+@pytest.mark.asyncio
+async def test_personality_greeting_uses_the_pi_voice_lease_and_language(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from venom_core.config import SETTINGS
+
+    from venom_module_rider.engines import VenomEngines
+
+    monkeypatch.setattr(SETTINGS, "AGENT_PERSONALITY_STYLE", "professional")
+    monkeypatch.setattr(SETTINGS, "AGENT_PERSONALITY_LANGUAGE", "de")
+    engine = VenomEngines(None)
+    generate = AsyncMock(return_value="Normal answer")
+    monkeypatch.setattr(engine, "_text", generate)
+    capability = {"runtime": {"provider": "ollama", "model": "fixture"}}
+    reply, selected = await engine._voice_or_text(
+        b"Dzien dobry!", "pl", {"client_id": "voice"}, capability
+    )
+    assert reply.data["text"] == "Dzień dobry. W czym mogę pomóc?"
+    assert reply.data["response_source"] == "personality_greeting"
+    assert selected["runtime"]["provider"] == "local_rule"
+    generate.assert_not_awaited()
+
+    reply, selected = await engine._voice_or_text(
+        b"Dzien dobry, sprawdz stan.", "pl", {"client_id": "voice"}, capability
+    )
+    assert reply.data["text"] == "Normal answer"
+    generate.assert_awaited_once()
+    assert selected is capability

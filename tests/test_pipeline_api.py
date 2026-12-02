@@ -854,3 +854,71 @@ def test_active_native_preview_keeps_camera_source_distinct_from_pi_run_identity
         assert pi.opened == 1
         assert pi.snapshot_requests == 0
         assert all(method == "GET" for method, _path, _body in pi.calls)
+
+
+@pytest.mark.asyncio
+async def test_personality_presence_uses_current_device_and_never_replays(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from venom_module_rider import presence_reactions
+
+    now = 0.0
+    monkeypatch.setattr(
+        presence_reactions, "ensure_module_mutation_allowed", lambda **_: None
+    )
+    status = AsyncMock()
+    mutate = AsyncMock(return_value={"data": {"ok": True}})
+    domain = SimpleNamespace(
+        device=SimpleNamespace(mode="device"),
+        session="pi-bound",
+        epoch=1,
+        switching=False,
+        pipeline=status,
+        mutate=mutate,
+    )
+    reactions = presence_reactions.PresenceReactions(domain, clock=lambda: now)
+
+    async def frame(sequence, present, *, camera="camera", age=10):
+        nonlocal now
+        now += 1
+        status.return_value = {
+            "state": "active",
+            "camera_session": camera,
+            "person_presence": {
+                "camera_session": camera,
+                "sequence": sequence,
+                "captured_monotonic_ns": sequence * 100,
+                "age_ms": age,
+                "present": present,
+            },
+        }
+        await reactions.tick()
+
+    await frame(1, True)
+    await frame(2, True)
+    mutate.assert_not_awaited()  # No greeting on startup.
+    await frame(3, False)
+    await frame(4, False)
+    await frame(5, False)
+    await frame(6, True)
+    await frame(6, True)
+    mutate.assert_not_awaited()
+    await frame(7, True)
+    mutate.assert_awaited_once_with(
+        "/api/face-studio/runtime/event",
+        {
+            "intent": "person_presence",
+            "camera_session": "camera",
+            "sequence": 7,
+            "captured_monotonic_ns": 700,
+        },
+        "pi-bound",
+    )
+    assert reactions.last_result == "gesture_accepted"
+    await frame(8, True, age=3000)
+    assert reactions.last_result == "presence_unavailable"
+    domain.epoch += 1
+    await frame(9, True)
+    await frame(10, True)
+    assert mutate.await_count == 1

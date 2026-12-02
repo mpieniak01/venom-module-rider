@@ -127,3 +127,9 @@ identity separately. Reconnect invalidates pending intents without replaying spe
 or motion. See [HTTP LAN](TRANSPORT_HTTP_LAN.md) /
 [opis po polsku](TRANSPORT_HTTP_LAN_PL.md). Browser HTTP microphone restrictions
 are independent of Pi audio playback/capture.
+
+## Host personality and presence
+
+A configured host personality supplies a short response to standalone greetings on authenticated Pi voice leases. Playback uses the active Pi voice language. Ordinary requests and scoped conversation tools follow the current flow.
+
+With the host's optional face reaction enabled, the selected device can acknowledge a person's arrival through an already running LCD renderer. The camera must expose fresh person observations from an active local detector. The module waits for confirmed absence and distinct positive observations, then sends a single bounded blink request. It drops a stale observation or a retired device session. Camera and LCD services remain under operator control. While disconnected, existing Pi behavior continues independently.

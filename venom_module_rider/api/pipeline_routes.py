@@ -39,6 +39,9 @@ TRANSIENT_PREVIEW_ERRORS = {
 @router.get("/camera/pipeline")
 async def pipeline_status(request: Request):
     status = await request.app.state.rider.pipeline(force=True)
+    reactions = getattr(request.app.state, "rider_presence_reactions", None)
+    if reactions is not None:
+        status["presence_reaction"] = reactions.last_result
     return {key: value for key, value in status.items() if not key.startswith("_")}
 
 

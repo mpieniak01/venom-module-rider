@@ -110,9 +110,25 @@ async def lifespan(app):
     from ..analysis_startup import AnalysisStartup
 
     analysis_startup = AnalysisStartup(app, samples) if samples is not None else None
+    from venom_core.config import SETTINGS
+
+    presence_task = None
+    app.state.rider_presence_reactions = None
+    if (
+        getattr(SETTINGS, "AGENT_PERSONALITY_PRESENCE", "off") == "face"
+        and getattr(SETTINGS, "AGENT_PERSONALITY_STYLE", "off") != "off"
+    ):
+        from ..presence_reactions import PresenceReactions
+
+        reactions = PresenceReactions(service)
+        app.state.rider_presence_reactions = reactions
+        presence_task = asyncio.create_task(reactions.run())
     try:
         yield
     finally:
+        if presence_task is not None:
+            presence_task.cancel()
+            await asyncio.gather(presence_task, return_exceptions=True)
         provider = getattr(app.state, "rider_conversation", None)
         if provider:
             await provider.close()
