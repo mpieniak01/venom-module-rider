@@ -132,6 +132,7 @@ async def lifespan(app):
 
 
 def _start_presence_reactions(app, service, compute) -> asyncio.Task | None:
+    """Start from the host profile loaded at backend startup."""
     from venom_core.config import SETTINGS
 
     app.state.rider_presence_reactions = None

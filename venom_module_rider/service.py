@@ -238,7 +238,10 @@ class RiderService:
         else:
             self.read_metrics.count(metric, "coalesced")
         try:
-            payload = await asyncio.shield(task)
+            await asyncio.wait({task})
+            if task.cancelled():
+                raise RiderError("stale_device_session")
+            payload = task.result()
             self.check_session(session)
             if epoch != self.epoch:
                 raise RiderError("stale_device_session")
@@ -269,6 +272,7 @@ class RiderService:
                     "pi_identity_invalid",
                     "pi_identity_unavailable",
                     "stale_transport_generation",
+                    "stale_device_session",
                 }
                 self.read_observations[path] = (
                     time.monotonic(),

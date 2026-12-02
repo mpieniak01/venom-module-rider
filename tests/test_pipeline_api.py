@@ -1146,7 +1146,15 @@ async def test_presence_stays_on_selected_pi_and_rearms_after_reconnect(monkeypa
         for sequence in range(1, 6):
             await frame(sequence, sequence > 3)
         assert len(playback("pi-a")) == 1
-        assert reactions.current_result == "presence_voice_played"
+        assert reactions.result_for_camera("session") == "presence_voice_played"
+
+        from venom_module_rider.api.pipeline_routes import pipeline_status
+
+        state = SimpleNamespace(rider=service, rider_presence_reactions=reactions)
+        api_request = SimpleNamespace(app=SimpleNamespace(state=state))
+        clients["pi-a"].pipeline["camera_session"] = "restarted-camera"
+        status = await pipeline_status(api_request)
+        assert status["presence_reaction"] == "awaiting_observation"
         assert not playback("pi-b")
         assert not clients["pi-b"].calls
 
@@ -1154,14 +1162,14 @@ async def test_presence_stays_on_selected_pi_and_rearms_after_reconnect(monkeypa
         await frame(6, True)
         assert reactions.last_result == "device_unavailable"
         await service.select("pi-b", service.session, persist=False)
-        assert reactions.current_result == "awaiting_observation"
+        assert reactions.result_for_camera("new-session") == "awaiting_observation"
         clients["pi-b"].supported = False  # Older Pi without a camera contract.
         await frame(1, True, "old-session")
-        assert reactions.current_result == "presence_unavailable"
+        assert reactions.result_for_camera(None) == "presence_unavailable"
         clients["pi-b"].supported = True
         await frame(1, True, "new-session")
         await frame(2, True, "new-session")
-        assert reactions.current_result == "awaiting_observation"
+        assert reactions.result_for_camera("new-session") == "awaiting_observation"
         assert not playback("pi-b")
         for sequence in range(3, 8):
             await frame(sequence, sequence > 5, "new-session")
@@ -1169,3 +1177,52 @@ async def test_presence_stays_on_selected_pi_and_rearms_after_reconnect(monkeypa
         assert engines.execute.await_count == 2
     finally:
         await service.close()
+
+
+@pytest.mark.asyncio
+async def test_presence_worker_survives_cancellation_of_a_shared_camera_read(
+    monkeypatch,
+):
+    from venom_core.services.agent_personality import AgentPersonality
+
+    from venom_module_rider import presence_reactions
+
+    monkeypatch.setattr(
+        presence_reactions, "ensure_module_mutation_allowed", lambda **_: None
+    )
+    monkeypatch.setattr(
+        presence_reactions,
+        "current_personality",
+        lambda: AgentPersonality("friendly", "pl", "face"),
+    )
+    monkeypatch.setattr(presence_reactions, "_POLL_SECONDS", 0.01)
+    first_read = asyncio.Event()
+    new_read = asyncio.Event()
+
+    class SwitchingPi(PiFixture):
+        async def json(self, path, *, method="GET", body=None, **kwargs):
+            if path == "/api/resource/camera/pipeline":
+                if self.device.id == "pi-a":
+                    first_read.set()
+                    await asyncio.Event().wait()
+                else:
+                    new_read.set()
+            return await super().json(path, method=method, body=body, **kwargs)
+
+    devices = (
+        Device("pi-a", "Pi A", "http://127.0.0.1", "device"),
+        Device("pi-b", "Pi B", "http://127.0.0.2", "device"),
+    )
+    service = RiderService(devices, client_factory=SwitchingPi)
+    await service.select("pi-a", service.session, persist=False)
+    worker = asyncio.create_task(presence_reactions.PresenceReactions(service).run())
+    try:
+        await asyncio.wait_for(first_read.wait(), timeout=1)
+        await service.select("pi-b", service.session, persist=False)
+        await asyncio.wait_for(new_read.wait(), timeout=1)
+        assert not worker.done()
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        await service.close()
+    assert worker.cancelled()

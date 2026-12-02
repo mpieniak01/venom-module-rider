@@ -81,11 +81,11 @@ class PresenceReactions:
         self.last_attempt = float("-inf")
         self.last_result = "awaiting_observation"
 
-    @property
-    def current_result(self) -> str:
-        return (
-            self.last_result if self._current(self.binding) else "awaiting_observation"
-        )
+    def result_for_camera(self, camera_session: str | None) -> str:
+        observed = self.window.camera_session
+        if not self._current(self.binding) or (observed and observed != camera_session):
+            return "awaiting_observation"
+        return self.last_result
 
     async def tick(self):
         domain = self.domain
