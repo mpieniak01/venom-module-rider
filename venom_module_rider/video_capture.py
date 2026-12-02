@@ -8,8 +8,10 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,12 +20,14 @@ import httpx
 from .errors import RiderError
 from .local_api import local_api_origin, local_api_tls_context
 from .samples_archive import SampleArchive, canonical
+from .secure_output import output_directory
 from .stream_contract import SourceDescription
 from .stream_framing import MultipartJpegParser, boundary_from_type
 
 _CAPTURE_FILENAME = "capture.mjpeg"
 _FRAME_MANIFEST_FILENAME = "frames.jsonl"
 _RECORDING_MANIFEST_FILENAME = "recording.json"
+_MAX_RECORDING_METADATA = 32 * 1024**2
 
 
 PREFIX = "/api/v1/rider"
@@ -205,66 +209,115 @@ async def record(client, output, seconds=60, max_mib=128, study_session=None):
     return root
 
 
+@contextmanager
+def _open_recording_file(directory: int, name: str):
+    """Open one fixed member of the pinned recording without following links."""
+    if name not in {
+        _RECORDING_MANIFEST_FILENAME,
+        _FRAME_MANIFEST_FILENAME,
+        _CAPTURE_FILENAME,
+    }:
+        raise ValueError("recording_input_file")
+    try:
+        descriptor = os.open(
+            name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory
+        )
+    except OSError as exc:
+        raise ValueError("recording_input_file") from exc
+    with os.fdopen(descriptor, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("recording_input_file")
+        yield stream
+
+
+def _read_recording_metadata(directory: int, name: str, size_error: str) -> bytes:
+    with _open_recording_file(directory, name) as stream:
+        if os.fstat(stream.fileno()).st_size > _MAX_RECORDING_METADATA:
+            raise ValueError(size_error)
+        data = stream.read(_MAX_RECORDING_METADATA + 1)
+    if len(data) > _MAX_RECORDING_METADATA:
+        raise ValueError(size_error)
+    return data
+
+
+def _recording_index(directory: int):
+    metadata = json.loads(
+        _read_recording_metadata(
+            directory, _RECORDING_MANIFEST_FILENAME, "recording_manifest_size"
+        )
+    )
+    if (
+        not isinstance(metadata, dict)
+        or metadata.get("kind") != "rider-test-video"
+        or metadata.get("schema_version") != 1
+    ):
+        raise ValueError("recording_format")
+    if metadata.get("state") == "recording":
+        raise ValueError("recording_still_active")
+    journal = _read_recording_metadata(
+        directory, _FRAME_MANIFEST_FILENAME, "recording_journal_size"
+    )
+    rows = [json.loads(line) for line in journal.splitlines()]
+    frames = metadata.get("frames")
+    if not 1 <= len(rows) <= 1000 or type(frames) is not int or len(rows) != frames:
+        raise ValueError("recording_frame_count")
+    return metadata, rows
+
+
 def extract(source, output):
     """Validate all committed bytes; build a standard historical sample import."""
-    source = Path(source)
-    meta = json.loads((source / _RECORDING_MANIFEST_FILENAME).read_text())
-    if meta.get("kind") != "rider-test-video" or meta.get("schema_version") != 1:
-        raise ValueError("recording_format")
-    if meta.get("state") == "recording":
-        raise ValueError("recording_still_active")
-    journal = source / _FRAME_MANIFEST_FILENAME
-    if journal.stat().st_size > 32 * 1024**2:
-        raise ValueError("recording_journal_size")
-    rows = [json.loads(line) for line in journal.read_text().splitlines()]
-    if not rows or len(rows) > 1000 or len(rows) != meta["frames"]:
-        raise ValueError("recording_frame_count")
+    with output_directory(Path(source)) as directory:
+        meta, rows = _recording_index(directory)
+        with _open_recording_file(directory, _CAPTURE_FILENAME) as video:
+            return _extract_frames(video, meta, rows, output)
+
+
+def _extract_frames(video, meta, rows, output):
     root = new_directory(output)
     (root / "raw").mkdir()
     (root / "frames").mkdir()
     samples, replay, timeline = [], [], []
     offset, last = 0, None
-    with (source / _CAPTURE_FILENAME).open("rb") as video:
-        for i, row in enumerate(rows):
-            payload, sha, desc, key = _recorded_frame(video, row, i, offset, last)
-            last = key, desc.sequence, desc.captured_monotonic_ns
-            offset += len(payload)
-            raw = root / "raw" / (sha + ".bin")
-            if not raw.exists():
-                raw.write_bytes(payload)
-            frame = root / "frames" / f"{i:06d}.jpg"
-            os.link(raw, frame)
-            samples.append(
-                {
-                    "sample_id": uuid.uuid4().hex,
-                    "raw": {
-                        "file": f"raw/{sha}.bin",
-                        "sha256": sha,
-                        "bytes": len(payload),
-                        "format": "image/jpeg",
-                    },
-                    "labels": [],
-                    "frame_id": desc.frame_id,
-                    "sequence": desc.sequence,
-                    "source_session": desc.camera_session,
-                    "source_context": {
-                        "input_kind": "historical-import",
-                        "source_identity": desc.reference().model_dump(mode="json"),
-                        "source_timestamp": str(desc.captured_monotonic_ns),
-                        "timestamp_source": "source-monotonic-file-publication",
-                        "video_index": i,
-                        "study_session_id": meta.get("study_session_id"),
-                    },
-                }
-            )
-            replay.append(
-                {"file": f"frames/{i:06d}.jpg", "sha256": sha, "expected": "unlabelled"}
-            )
-            timeline.append(
-                {"sha256": sha, "captured_at": desc.captured_monotonic_ns / 1e9}
-            )
-        if video.read(1):
-            raise ValueError("recording_uncommitted_tail")
+    for i, row in enumerate(rows):
+        payload, sha, desc, key = _recorded_frame(video, row, i, offset, last)
+        last = key, desc.sequence, desc.captured_monotonic_ns
+        offset += len(payload)
+        raw = root / "raw" / (sha + ".bin")
+        if not raw.exists():
+            raw.write_bytes(payload)
+        frame = root / "frames" / f"{i:06d}.jpg"
+        os.link(raw, frame)
+        samples.append(
+            {
+                "sample_id": uuid.uuid4().hex,
+                "raw": {
+                    "file": f"raw/{sha}.bin",
+                    "sha256": sha,
+                    "bytes": len(payload),
+                    "format": "image/jpeg",
+                },
+                "labels": [],
+                "frame_id": desc.frame_id,
+                "sequence": desc.sequence,
+                "source_session": desc.camera_session,
+                "source_context": {
+                    "input_kind": "historical-import",
+                    "source_identity": desc.reference().model_dump(mode="json"),
+                    "source_timestamp": str(desc.captured_monotonic_ns),
+                    "timestamp_source": "source-monotonic-file-publication",
+                    "video_index": i,
+                    "study_session_id": meta.get("study_session_id"),
+                },
+            }
+        )
+        replay.append(
+            {"file": f"frames/{i:06d}.jpg", "sha256": sha, "expected": "unlabelled"}
+        )
+        timeline.append(
+            {"sha256": sha, "captured_at": desc.captured_monotonic_ns / 1e9}
+        )
+    if video.read(1):
+        raise ValueError("recording_uncommitted_tail")
     manifest = {
         "schema_version": 1,
         "kind": "rider-sample-session",
