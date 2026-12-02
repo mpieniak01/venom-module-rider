@@ -98,7 +98,8 @@ class PresenceReactions:
             or sequence < 1
             or type(captured) is not int
             or captured < 0
-            or type(age) not in (int, float)
+            or isinstance(age, bool)
+            or not isinstance(age, (int, float))
             or not 0 <= age < _MAX_AGE_MS
             or age + (now - started) * 1000 >= _MAX_AGE_MS
             or type(present) is not bool
