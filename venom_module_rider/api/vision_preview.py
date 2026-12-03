@@ -35,7 +35,7 @@ async def diagnostic_preview_allowed(domain, status, goals):
         and status.get("running") is False
         and journey.get("version") == 1
         and journey.get("active") is False
-        and journey.get("state") in {"stopped", "failed", "blocked"}
+        and journey.get("state") in {"stopped", "failed", "blocked", "completed"}
         and preparation.get("state") != "preparing"
     ):
         return False

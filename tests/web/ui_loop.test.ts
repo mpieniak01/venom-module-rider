@@ -584,6 +584,21 @@ test("collision steering displays the qualified path despite occupied lateral se
  assert.equal(trialBlock({...policy,collision_geometry_supported:false},{drive:true},detector,true,false,permissionStatus()),"collision.unsupported");
 });
 
+test("surveying arc display requires a qualified clear path and its own mission identity",()=>{
+ const corridor=[.35,.8,.65,.95];
+ const guidance={version:1,motion_mode:"steer",center_deadband:.1,rotation_bounds:null};
+ const collision={version:1,far_width_ratio:1,left_shift:.3,right_shift:.3,end_fraction:.2,reference_corridor:[.35,.65,.65,.95],guidance};
+ const policy={...permissionPolicy,corridor,collision_geometry_supported:true,axis_guidance_supported:true,avoidance:{enabled:true,sweep_verified:true,protocol_version:3,geometry:{mode:"image",collision}}};
+ const path={state:"clear",coverage_complete:true,geometry:"image_collision_corridor",zone_pixels:100};
+ const decision={...permissionLoop.decision,protocol_version:3,action:"steer_right",state:"clear",vision_action:"stop",geometry:"image_collision_corridor",collision_geometry:{version:1,sha256:"c".repeat(64)},guidance:{version:1,motion_mode:"steer"},journey:{version:1,id:"scan"},recon:{version:1,scan_id:3,side:"right"},maneuver_clear_count:3,farther_outlier_pixels:0,motion_reason:"recon_heading_clear",paths:{center:path,right:path,guard:path}};
+ const state={...permissionLoop,decision,journey:{id:"scan",active:true,recon:{version:1}}};
+ assert.equal(motionPermission(state,{drive:true},policy,permissionDetector,permissionStatus()).venom,true);
+ for(const patch of [{journey:{id:"old"}},{recon:{version:1,side:"left"}},{farther_outlier_pixels:1},{maneuver_clear_count:2},{paths:{...decision.paths,center:{...path,state:"unknown"}}}]){
+  assert.equal(motionPermission({...state,decision:{...decision,...patch}},{drive:true},policy,permissionDetector,permissionStatus()).venom,false);
+ }
+ assert.equal(motionPermission({...state,journey:{}},{drive:true},policy,permissionDetector,permissionStatus()).venom,false);
+});
+
 test("ground mode requires configured projection and host support before a trial",()=>{
  const geometry={mode:"ground",fx:.5,fy:.5,radius_ratio:.35};
  const policy={...permissionPolicy,avoidance:{enabled:true,protocol_version:3,geometry}};

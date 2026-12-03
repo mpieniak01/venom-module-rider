@@ -49,6 +49,14 @@ class JourneyContext(BaseModel):
     maneuver_epoch: Annotated[StrictInt, Field(ge=0, le=2**53 - 1)]
 
 
+class ReconContext(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: Annotated[StrictInt, Field(ge=1, le=1)]
+    scan_id: Annotated[StrictInt, Field(ge=0, le=2**53 - 1)]
+    side: Literal["left", "right"] | None
+
+
 class VisionFrame(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     protocol_version: Literal[1, 2, 3]
@@ -67,6 +75,7 @@ class VisionFrame(BaseModel):
     avoidance: AvoidanceSettings = Field(default_factory=AvoidanceSettings)
     motion_phase: MotionPhase = "ready"
     journey: JourneyContext | None = None
+    recon: ReconContext | None = None
 
     perception: PerceptionSettings = Field(default_factory=PerceptionSettings)
     behavior: BehaviorSettings = Field(default_factory=BehaviorSettings)
@@ -87,6 +96,17 @@ class VisionFrame(BaseModel):
             and self.avoidance.sweep_verified
         ):
             raise ValueError("journey_requires_accepted_steering_v3")
+        if self.recon is not None and not (
+            self.journey is not None
+            and self.verified
+            and self.calibration_id
+            and self.model_sha256
+            and self.avoidance.geometry.mode == "image"
+            and collision is not None
+            and collision.guidance is not None
+            and collision.guidance.motion_mode in {"steer", "auto"}
+        ):
+            raise ValueError("navigation_recon_requires_accepted_collision_steering")
         return self
 
     def _validate_collision(self, collision):

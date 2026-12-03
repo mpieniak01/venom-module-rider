@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { journeyBlocks, journeyView } from "../../web-next/lib/journey";
+import { journeyBlocks, journeyView, motionMissionBlock, reconBlocks, reconRequest } from "../../web-next/lib/journey";
 import { journeyOwnsMotion, navigationAvailable, operatorSessionActive } from "../../web-next/lib/navigation";
 import type { JsonRecord, RiderStatus } from "../../web-next/lib/model";
 
@@ -37,7 +37,7 @@ test("journey uses actual saved geometry and preserves small motion limits",()=>
 });
 test("journey status does not invent live motion from stale or unknown observations",()=>{
   const value={version:1,id:"journey",active:true,state:"forward",elapsed_s:35,maneuver_epoch:2,reason:"clear"};
-  assert.deepEqual(journeyView({journey:value}),{active:true,phase:"forward",historical:false,elapsed:35,maneuver:2,reason:"clear",id:"journey"});
+  assert.deepEqual(journeyView({journey:value}),{active:true,phase:"forward",historical:false,recon:null,elapsed:35,maneuver:2,reason:"clear",id:"journey"});
   assert.equal(journeyView({stale:true,journey:value}).phase,"unknown");
   assert.equal(journeyView({journey:{...value,state:"invented"}}).phase,"unknown");
   assert.equal(journeyView({journey:{...value,active:false,state:"stopped"}}).phase,"stopped");
@@ -103,3 +103,49 @@ test("extended pulses require the Pi capability and preserve the speed limit",()
  assert.ok(!journeyBlocks(expanded,runtime,detector,true,false,status).includes("journeyMotionLimits"));
  for(const change of [{speed:1.001},{max_motion_ms:501}])assert.ok(journeyBlocks({...expanded,...change},runtime,detector,true,false,status).includes("journeyMotionLimits"));
  });
+
+
+test("explicit reconnaissance requires both capabilities, accepted steering mode and a bounded duration",()=>{
+  const {policy,detector}=scenario();
+  const geometry={mode:"image",collision:{version:1,guidance:{version:1,motion_mode:"steer"}}};
+  const reconPolicy={...policy,navigation_recon_version:1,avoidance:{...(policy.avoidance as JsonRecord),geometry}};
+  const reconDetector={...detector,navigation_recon_version:1};
+  assert.deepEqual(reconBlocks(reconPolicy,reconDetector,45),[]);
+  assert.deepEqual(reconRequest(15),{version:1,duration_s:15});
+  assert.deepEqual(reconRequest(120),{version:1,duration_s:120});
+  for(const invalid of [NaN,Infinity,-1,14,15.5,121])assert.equal(reconRequest(invalid),null);
+  assert.ok(reconBlocks({...reconPolicy,navigation_recon_version:true},reconDetector,45).includes("reconUpdateRequired"));
+  assert.ok(reconBlocks(reconPolicy,detector,45).includes("reconUpdateRequired"));
+  assert.ok(reconBlocks({...reconPolicy,avoidance:{geometry:{...geometry,collision:{version:1,guidance:{version:1,motion_mode:"rotate_then_drive"}}}}},reconDetector,45).includes("reconGeometryRequired"));
+  assert.ok(reconBlocks(reconPolicy,reconDetector,0).includes("reconDurationInvalid"));
+});
+
+test("recon status identifies live survey progress and preserves the completed outcome",()=>{
+  const recon={version:1,duration_s:45,phase:"scan",scan_id:3,side:"left",segments:2,turns:1};
+  const journey={version:1,id:"survey",active:true,state:"waiting",elapsed_s:15,recon};
+  assert.deepEqual(journeyView({journey}).recon,{duration:45,phase:"scan",side:"left",segments:2,turns:1,places:null,revisits:null});
+  assert.equal(journeyView({stale:true,journey}).phase,"unknown");
+  const completed=journeyView({last_trial:{journey:{...journey,active:false,state:"completed",reason:"recon_time_limit"}}});
+  assert.equal(completed.phase,"completed");
+  assert.equal(completed.historical,true);
+  assert.equal(completed.recon?.duration,45);
+});
+
+test("motion modes refuse competing starts while preserving normal stopped starts",()=>{
+  const {status}=scenario(),safety=status.control!.safety as JsonRecord;
+  assert.equal(motionMissionBlock({},status,"journey"),"");
+  assert.equal(motionMissionBlock({preparation:{state:"preparing",fresh:true}},status,"trial"),"motionMissionPreparing");
+  Object.assign(safety,{owner:"navigation",state:"ARMED",arming_mode:"timed"});
+  assert.equal(motionMissionBlock({},status,"journey"),"automaticMissionActive");
+  assert.equal(motionMissionBlock({},status,"trial"),"");
+  safety.arming_mode="journey";
+  assert.equal(motionMissionBlock({},status,"trial"),"journeyMissionActive");
+  const recce={version:1,id:"scan",active:true,recon:{version:1,duration_s:60}};
+  for(const target of ["trial","journey"] as const)assert.equal(motionMissionBlock({journey:recce},status,target),"reconMissionActive");
+  safety.owner="follow_me";
+  assert.equal(motionMissionBlock({},status,"journey"),"trackingMissionActive");
+  safety.owner="manual";
+  assert.equal(motionMissionBlock({},status,"journey"),"");
+  assert.equal(motionMissionBlock({},status,"recon"),"reconDisarmRequired");
+  assert.equal(motionMissionBlock({},status,"trial"),"");
+});

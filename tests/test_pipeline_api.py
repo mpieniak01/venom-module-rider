@@ -215,6 +215,25 @@ def warmup(client):
     }
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_detector_advertises_recon_capability_on_both_transports(monkeypatch, stream):
+    app, _service, pi = fixture(monkeypatch)
+    with TestClient(app) as client:
+        detector = Detector()
+        app.state.rider_vision.detector = detector
+        path = "/api/v1/rider/compute/vision/status"
+        response = client.get(
+            path, params={"stream": "true"} if stream else {}, headers=AUTH
+        )
+        assert response.status_code == 200
+        assert type(response.json()["navigation_recon_version"]) is int
+        assert response.json()["navigation_recon_version"] == 1
+        if stream:
+            assert response.json()["stream"]["ready"] is True
+        assert detector.calls == 0
+        assert pi.snapshot_requests == 0
+
+
 def test_raw_preview_and_two_panels_share_reader_without_model_or_legacy_file(
     monkeypatch,
 ):
