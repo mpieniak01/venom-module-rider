@@ -7,7 +7,7 @@ async page => {
   const wait=async(fn,message)=>{const end=Date.now()+9000;while(!await fn()){check(Date.now()<end,message);await new Promise(resolve=>setTimeout(resolve,35));}};
   const calls=[],sha="a".repeat(64);
   let capability=false,armed=false,owner=null,holder=null,arming=null,serial=0,generation="fixture-0",operator="idle",journey=null,stale=false;
-  let rejectStop=false,reconPi=false,reconHost=false;
+  let rejectStop=false,reconPi=false,reconHost=false,conflictOnPrepare=false;
   const advance=()=>{generation="fixture-"+(++serial);};
   const settings={revision:1,directions:Object.fromEntries(["forward","backward","left","right"].map(direction=>[direction,{speed:.2,duration:.25,minimum:0,maximum:1,step:.01}])),parameter_schema:{direction_fields:{speed:{display_factor:100,display_precision:0,display_unit:"%"}}},control_modes:{version:1,supported:["pulse","hold","release"],hold_renewal_ms:150,hold_timeout_ms:500,click_threshold_ms:180,request_ttl_ms:500}};
   const policy={revision:1,mode:"drive",speed:.1,max_motion_ms:150,decision_budget_ms:300,corridor:[.35,.65,.65,.95],perception:{engine:"depth_plane"},verified:true,calibration_id:"operator-fixture",model_sha256:sha,avoidance:{enabled:false,protocol_version:3,sweep_verified:true,turn_speed:.05,turn_ms:100,max_turn_pulses:3,geometry:{mode:"image"}}};
@@ -23,6 +23,7 @@ async page => {
         check(!(journey?.active),"model preparation overlapped an active journey");
         await new Promise(resolve=>setTimeout(resolve,600));
         preparedAt=Date.now()/1000;prepareCalls++;
+        if(conflictOnPrepare){armed=true;owner="follow_me";arming="timed";}
         return json({ok:true});
       }
       const body=req.postDataJSON();calls.push({path,body});
@@ -122,6 +123,13 @@ async page => {
     check(await start.isDisabled(),"recon allowed an out-of-range time limit");
     await duration.fill("55");
     await wait(async()=>!await start.isDisabled(),"compatible reconnaissance unavailable");
+    conflictOnPrepare=true;const beforeConflict=calls.length;
+    await start.click();
+    await wait(async()=>(await page.getByTestId("command-reason").innerText()).includes("Pi zgłasza inną aktywną misję ruchową"),"late conflict was not shown as a motion mission conflict");
+    check(calls.length===beforeConflict,"late conflict still sent a journey request");
+    conflictOnPrepare=false;armed=false;owner=null;arming=null;
+    await wait(async()=>!await start.isDisabled(),"recon unavailable after the competing mission ended");
+    scenarios.push("control refresh during Start exposes a competing mission without submitting journey");
     await start.click();
     await wait(()=>journey.active&&!!journey.recon,"recon did not start");
     await wait(async()=>(await page.getByTestId("recon-progress").innerText()).includes("55"),"Pi reconnaissance progress missing");

@@ -583,7 +583,10 @@ export function useRider(section: Section) {
       await poll("control", true);
       if (sessionRef.current !== origin || motionEpoch.current !== epoch || document.hidden) throw new Error("navigation_trial_cancelled");
       if (safetyOf(statusRef.current).navigation_journey_version !== 1) throw new Error("navigation_journey_update_required");
-      if (motionMissionBlock({}, statusRef.current, options?.recon ? "recon" : "journey")) throw new Error("navigation_motion_task_active");
+      if (motionMissionBlock({}, statusRef.current, options?.recon ? "recon" : "journey")) {
+        const code = "navigation_motion_task_active";
+        throw Object.assign(new Error(code), {data:{error:code}});
+      }
       const intent = navigationIntent(makeEnvelope({action:"arm"}));
       pendingJourney.current = {requestId:str(intent.request_id),generation:str(intent.generation)};
       const result = await mutation("/navigation/journey", {...intent, panel_id:panelId, operator_control_version:1, journey_version:1, config_revision:acceptedRevision, operator_consent:true, operator_plan:plan, ...(options?.recon ? {recon:options.recon} : {})}, "POST", true);
