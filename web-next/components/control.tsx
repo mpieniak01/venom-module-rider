@@ -240,7 +240,7 @@ function cameraResultMetadata(visible:Frame|null,sourceIdentity:JsonRecord|undef
       <span title={t(geometry ? "perception.geometryLegend" : "perception.semanticLegend")}>{t(geometry ? "perception.geometryLegendShort" : "perception.semanticLegendShort")}</span>
     </div>;
 }
-type CameraSurfaceContext={managed:boolean;client:RiderClient;t:Translator;candidate:Frame|null;visible:Frame|null;notice:string|null;transitioning:boolean;selected:CameraStream;imageReference:ReturnType<typeof useImageReference>;imageSize:[number,number];setImageSize:Dispatch<SetStateAction<[number,number]>>;setDisplayed:Dispatch<SetStateAction<Frame|null>>;editor?:CorridorEditorProps;modelPreview:boolean;onObservation?:()=>void;observationDisabled:boolean};
+type CameraSurfaceContext={visionEnabled:boolean;setVisionEnabled:Dispatch<SetStateAction<boolean>>;visionGeneration:number;client:RiderClient;t:Translator;candidate:Frame|null;visible:Frame|null;notice:string|null;transitioning:boolean;selected:CameraStream;imageReference:ReturnType<typeof useImageReference>;imageSize:[number,number];setImageSize:Dispatch<SetStateAction<[number,number]>>;setDisplayed:Dispatch<SetStateAction<Frame|null>>;editor?:CorridorEditorProps;modelPreview:boolean;onObservation?:()=>void;observationDisabled:boolean};
 /** Select the empty-preview message without changing camera or model state. */
 function emptyPreviewKey(context:CameraSurfaceContext):string {
   if(context.transitioning)return "visionPreviewRestarting";
@@ -253,7 +253,7 @@ function CameraSurface(context:CameraSurfaceContext){
   const rawImage = useRef<HTMLImageElement>(null);
   const {client,t,candidate,visible,notice,transitioning,selected,imageReference,imageSize,setImageSize,setDisplayed,editor,onObservation,observationDisabled}=context;
   return <div className={styles.camera} data-testid="camera-surface">{candidate&&notice&&<output className={transitioning?styles.cameraPaused+" "+styles.cameraTransition:styles.cameraPaused} aria-live="polite" data-testid="vision-preview-paused">{t(notice!)}</output>}{candidate ? <><img ref={rawImage} data-capture-key={candidate.captureKey} src={candidate.url} alt={t("cameraAlt")} onLoad={event=>{const {naturalWidth,naturalHeight}=event.currentTarget;setImageSize(previous=>previous[0]===naturalWidth&&previous[1]===naturalHeight?previous:[naturalWidth,naturalHeight]);client.markCameraDecoded(event.currentTarget.currentSrc,true);if(candidate&&event.currentTarget.currentSrc===candidate.url)setDisplayed(candidate);}} onError={event=>{client.markCameraDecoded(event.currentTarget.currentSrc,false);setDisplayed(null);}} />{(selected==="venom"||imageReference.editing)&&<ImageReferenceOverlay reference={imageReference} size={imageSize} t={t} geometry={visible?.analysis?.overlay_geometry}/>}
-{(selected==="raw"||selected==="proc") && !editor && !imageReference.editing && <VisionOverlay initialEnabled={context.managed}
+{(selected==="raw"||selected==="proc") && !editor && !imageReference.editing && <VisionOverlay initialEnabled={context.visionEnabled} onEnabledChange={context.setVisionEnabled} generation={context.visionGeneration}
   source="rider"
   active={client.cameraStream===selected && !!visible && !visible.stale && !notice}
   getFrame={() => rawImage.current?.currentSrc === visible?.url ? rawImage.current : null}
@@ -301,11 +301,14 @@ export function CameraPanel({ client, t, language, compact = false, showTools = 
     return () => clearTimeout(timer);
   }, [candidate, displayedModel]);
   const [managed,setManaged]=useState(false);
+  const [visionEnabled,setVisionEnabled]=useState(false);
+  const [visionGeneration,setVisionGeneration]=useState(0);
   const location=client.pipeline.status?.profile.analysis_location;
   useEffect(()=>{
     function changed(event:StorageEvent){
       if(event.key!=="vision-mode"||!event.newValue?.startsWith("rider:"))return;
       setManaged(true);
+      setVisionGeneration(value=>value+1);
       void client.pipeline.refresh();
     }
     window.addEventListener("storage",changed);
@@ -352,10 +355,10 @@ export function CameraPanel({ client, t, language, compact = false, showTools = 
   const streams=cameraStreams(client,compact);
   return <Panel className={compact?styles.cameraEmbedded:""} title={t("camera")} hint={compact?undefined:t("cameraHint")} extra={cameraToolbar({client,t,compact,selected,modelDetails,modelLabel,streams,chooseStream,previewBusy,imageReference,imageSize,power,cameraOn,cameraButtonName,changePower,cameraButtonLabel})}>
     {!editor&&<VisionMode source="rider" language={language} owner={power?.profile.analysis_location}
-      onChange={()=>{setManaged(true);void client.pipeline.refresh()}}/>}
+      onChange={()=>{setManaged(true);setVisionEnabled(true);setVisionGeneration(value=>value+1);void client.pipeline.refresh()}}/>}
     {!compact&&cameraResultMetadata(visible,sourceIdentity,selected,t)}
     {localPreviewDetails(selected,candidate,client,t)}
-    <CameraSurface {...{managed,client,t,candidate,visible,notice,transitioning,selected,imageReference,imageSize,setImageSize,setDisplayed,editor,modelPreview,onObservation,observationDisabled}}/>
+    <CameraSurface {...{visionEnabled,setVisionEnabled,visionGeneration,client,t,candidate,visible,notice,transitioning,selected,imageReference,imageSize,setImageSize,setDisplayed,editor,modelPreview,onObservation,observationDisabled}}/>
     {previewFailure&&<p role="alert" className={styles.hint}>{t(previewFailure)}</p>}
     {editor&&<p className={styles.hint} data-testid="sector-draft-hint">{t("sectorDraftHint")}</p>}
     {(selected === "venom"||compact) && <VisionSectors frame={selected === "venom" ? visible : null} t={t} compact={compact} concealed={compact&&selected!=="venom"}/>}

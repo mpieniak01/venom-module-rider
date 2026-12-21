@@ -1,12 +1,14 @@
 # Venom module: Rider-Pi
 
+Requires a Venom host with module ABI 1.12.0 (introduced by the Vision integration). Update the host before upgrading this module.
+
 An optional Venom module for manual operation of Rider-Pi. Venom supplies the UI, language/theme system and host API; Pi owns hardware, calibration, profiles, motion sequencing and resource orchestration.
 
 Established robot dimensions and camera reference: [ROBOT_GEOMETRY_PL.md](docs/ROBOT_GEOMETRY_PL.md).
 
 ## Venom Vision
 
-Use the Vision button on the live RAW preview to enable object detection. The optional Vision module on the Venom host receives sampled frames from this preview. It opens no extra camera connection and sends no drive commands. Analysis is off by default and unavailable on stale frames, during editing and on processed images.
+Use the Vision button on the live preview to enable object detection. In Venom mode, the raw preview supplies sampled frames to Vision on the host. In local mode, the processed (proc) preview shows Pi annotations and the shared Vision transport suppresses duplicate host inference when local ownership is confirmed. The separate venom preview retains Rider-Pi's existing host model. Vision opens no extra camera connection and sends no drive commands. Sampling is off by default and unavailable on stale frames or during editing.
 
 ## R1
 
