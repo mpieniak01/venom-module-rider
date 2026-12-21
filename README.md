@@ -4,6 +4,10 @@ An optional Venom module for manual operation of Rider-Pi. Venom supplies the UI
 
 Established robot dimensions and camera reference: [ROBOT_GEOMETRY_PL.md](docs/ROBOT_GEOMETRY_PL.md).
 
+## Venom Vision
+
+Use the Vision button on the live RAW preview to enable object detection. The optional Vision module on the Venom host receives sampled frames from this preview. It opens no extra camera connection and sends no drive commands. Analysis is off by default and unavailable on stale frames, during editing and on processed images.
+
 ## R1
 
 - Manual arrows: click for a pulse, hold for continuous intent, release for braking. The pad STOP cancels the current motion or sequence; Escape provides the same global STOP. Explicit gestures obtain Pi authority without a separate ARM button. Recording controls occupy the main toolbar.
