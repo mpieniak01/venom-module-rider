@@ -268,27 +268,7 @@ class RiderService:
             self.check_session(session)
             if epoch != self.epoch:
                 raise RiderError("stale_device_session")
-            if path == CAMERA_PIPELINE_PATH:
-                payload = {**payload, "_native_admission_epoch": pipeline_epoch}
-                if (
-                    self.native_admission_mutating
-                    or pipeline_epoch != self.native_admission_epoch
-                ):
-                    return copy.deepcopy(payload)
-            self.cache[path] = (time.monotonic(), payload)
-            self.last_seen = time.time()
-            self.read_observations[path] = (self.cache[path][0], self.last_seen, True)
-            from .evidence_observer import observe_received
-
-            observe_received(
-                self,
-                path,
-                payload,
-                session=session,
-                received_mono=self.cache[path][0],
-                received_at=self.last_seen,
-            )
-            return copy.deepcopy(payload)
+            return self._record_read(path, payload, session, pipeline_epoch)
         except Exception as exc:
             if session == self.session and epoch == self.epoch:
                 # An HTTP error from Pi still proves contact with the device.
@@ -313,6 +293,29 @@ class RiderService:
         finally:
             if task.done() and self.inflight.get(path) is task:
                 self.inflight.pop(path, None)
+
+    def _record_read(self, path, payload, session, pipeline_epoch):
+        if path == CAMERA_PIPELINE_PATH:
+            payload = {**payload, "_native_admission_epoch": pipeline_epoch}
+            if (
+                self.native_admission_mutating
+                or pipeline_epoch != self.native_admission_epoch
+            ):
+                return copy.deepcopy(payload)
+        self.cache[path] = (time.monotonic(), payload)
+        self.last_seen = time.time()
+        self.read_observations[path] = (self.cache[path][0], self.last_seen, True)
+        from .evidence_observer import observe_received
+
+        observe_received(
+            self,
+            path,
+            payload,
+            session=session,
+            received_mono=self.cache[path][0],
+            received_at=self.last_seen,
+        )
+        return copy.deepcopy(payload)
 
     @staticmethod
     def data(payload):
