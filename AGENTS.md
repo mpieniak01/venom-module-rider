@@ -20,7 +20,9 @@
 - Default development is isolated from the real robot.
 - Automated unit, integration and browser tests use fixtures or a mock.
 - No automatic arming, driving, height, balance or actions in tests, deploy, diagnostics or page startup.
-- Physical actuator checks require the operator's explicit permission for the specific action.
+- The operator directs the work. Follow the operator's instructions within the agreed scope and stop immediately when told to stop.
+- Physical actuator checks require explicit operator permission for the specific actions. One approval can cover all listed maneuvers in the same manual session. Reuse the operator's answers while conditions remain unchanged. Ask only about missing or changed details.
+- Report a blocked action immediately. Distinguish tool refusal, missing operator permission, device rejection and unverified physical motion. Do not substitute a simulation for a requested physical result.
 - Do not clear safety state or change LCD orientation to make a check pass.
 - API and emergency CLI must share the hardware domain logic.
 

@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_serializer
 
 
 class MotionModel(BaseModel):
@@ -32,6 +32,20 @@ class MotionProfile(MotionModel):
     timing: dict[str, StrictInt]
 
 
+class AnalogHold(MotionModel):
+    """Normalized manual intent; the Pi applies directional calibration."""
+
+    vx: float = Field(ge=-1, le=1)
+    yaw: float = Field(ge=-1, le=1)
+
+    def maneuver(self):
+        if self.vx:
+            return ("forward" if self.vx > 0 else "backward"), None
+        if not self.yaw:
+            raise ValueError("analog_hold_neutral")
+        return ("right" if self.yaw > 0 else "left"), "in_place"
+
+
 class MotionIntent(MotionModel):
     action: str = Field(min_length=1, max_length=64)
     request_id: str | None = Field(default=None, max_length=128)
@@ -45,9 +59,18 @@ class MotionIntent(MotionModel):
     figure_id: str | None = Field(default=None, max_length=64)
     figure_version: StrictInt | None = None
     figure_run_id: str | None = Field(default=None, max_length=128)
+    analog: AnalogHold | None = None
     intensity: float | None = None
     duration_s: float | None = None
     settings_revision: StrictInt | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_intent(self, handler):
+        # Keep pre-analog recordings byte-compatible on validation and export.
+        data = handler(self)
+        if self.analog is None:
+            data.pop("analog", None)
+        return data
 
 
 class MotionCommand(MotionModel):

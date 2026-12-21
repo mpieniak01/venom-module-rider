@@ -32,9 +32,12 @@ class DemoSimulation:
     def update(self, deadline):
         now = time.monotonic()
         dt = max(0.0, min(now, deadline) - self.observed) if deadline else 0.0
-        self.x += math.cos(self.heading) * self.linear * dt
-        self.y += math.sin(self.heading) * self.linear * dt
-        self.heading -= self.yaw * dt
+        # Integrate the constant-speed arc independently of camera read frequency.
+        half = -self.yaw * dt / 2
+        distance = self.linear * dt * (math.sin(half) / half if half else 1.0)
+        self.x += math.cos(self.heading + half) * distance
+        self.y += math.sin(self.heading + half) * distance
+        self.heading += 2 * half
         self.observed = now
         if now >= deadline:
             self.linear = self.yaw = 0.0
@@ -123,11 +126,41 @@ class DemoSimulation:
         self.operation = body["request_id"]
         return True
 
+    @staticmethod
+    def analog_axes(state, body):
+        """Mirror Pi preset scaling in the fixture, never in the real proxy."""
+        from pydantic import ValidationError
+
+        from .api.schemas import Command
+
+        try:
+            intent = Command.model_validate(body).analog
+        except ValidationError as exc:
+            raise ValueError("invalid_analog_hold") from exc
+        if intent is None:
+            raise ValueError("invalid_analog_hold")
+
+        def scale(value, positive, negative):
+            if not value:
+                return 0.0
+            row = state.controls["directions"][positive if value > 0 else negative]
+            if not row["speed"]:
+                raise ValueError("analog_hold_direction_disabled")
+            return math.copysign(max(row["minimum"], abs(value) * row["speed"]), value)
+
+        return scale(intent.vx, "forward", "backward"), scale(
+            intent.yaw, "right", "left"
+        )
+
     def drive(self, state, body):
+        axes = self.analog_axes(state, body) if "analog" in body else None
         if body.get("operator_intervention_version") != 1:
             self.operation = None
         if body.get("mode") == "release":
             self.stop()
+            return
+        if axes is not None:
+            self.linear, self.yaw = axes
             return
         item = state.controls["directions"][body["direction"]]
         speed = item["speed"]

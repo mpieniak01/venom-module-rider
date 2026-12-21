@@ -13,6 +13,8 @@ from pydantic import (
     model_validator,
 )
 
+from ..motion_contract import AnalogHold
+
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
@@ -56,6 +58,7 @@ class Command(StrictModel):
     arming_mode: Literal["operator", "timed"] | None = None
     lease_s: float | None = None
     direction: Literal["forward", "backward", "left", "right"] | None = None
+    analog: AnalogHold | None = None
     turn_mode: Literal["in_place"] | None = None
     mode: Literal["pulse", "hold", "release"] | None = None
     device_settings: StrictBool | None = None
@@ -84,8 +87,28 @@ class Command(StrictModel):
     def stop_ignores_turn_metadata(cls, value):
         """Stopping does not depend on inherited motion-only metadata."""
         if isinstance(value, dict) and value.get("action") in {"stop", "disarm"}:
-            return {key: item for key, item in value.items() if key != "turn_mode"}
+            return {
+                key: item
+                for key, item in value.items()
+                if key not in {"turn_mode", "analog"}
+            }
         return value
+
+    def _validate_analog(self):
+        if "analog" not in self.model_fields_set:
+            return
+        if not (
+            self.analog is not None
+            and self.action == "move"
+            and self.mode == "hold"
+            and self.device_settings is True
+            and self.panel_id
+            and self.intervene is None
+            and self.operator_intervention_version is None
+            and self.operator_consent is None
+            and (self.direction, self.turn_mode) == self.analog.maneuver()
+        ):
+            raise ValueError("invalid_analog_hold")
 
     def _validate_supersession_fields(self):
         """Reject incompatible turn and supersession metadata before consent checks."""
@@ -170,6 +193,7 @@ class Command(StrictModel):
     @model_validator(mode="after")
     def supersession_scope(self):
         """Validate maneuver and takeover fields in their original rejection order."""
+        self._validate_analog()
         self._validate_supersession_fields()
         if self.operator_intervention_version is not None:
             self._validate_intervention_fields()

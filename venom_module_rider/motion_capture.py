@@ -222,6 +222,7 @@ def begin(domain, body, session):
     mode = (
         body.get("mode") if body.get("mode") in {"pulse", "hold", "release"} else None
     )
+    verified = snapshot["qualification"] == "request-revision-match"
     intent = MotionIntent(
         action=text(body.get("action"), 64) or "unknown",
         request_id=text(body.get("request_id")),
@@ -235,11 +236,13 @@ def begin(domain, body, session):
         figure_id=text(body.get("figure_id"), 64),
         figure_version=integer(body.get("figure_version")),
         figure_run_id=text(body.get("figure_run_id")),
+        analog=body.get("analog"),
         intensity=number(row.get("speed"))
-        if snapshot["qualification"] == "request-revision-match"
+        if "analog" not in body
+        and snapshot["qualification"] == "request-revision-match"
         else None,
         duration_s=number(row.get("duration"))
-        if mode == "pulse" and snapshot["qualification"] == "request-revision-match"
+        if verified and mode == "pulse"
         else None,
         settings_revision=integer(body.get("settings_revision")),
     )
