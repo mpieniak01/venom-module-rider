@@ -769,7 +769,7 @@ export function useRider(section: Section) {
   const pipelineLocation = pipeline.status?.profile.analysis_location;
   useEffect(() => {
     if (pipelineLocation === "local" && cameraStream === "venom") setCameraStream("proc");
-    if (pipelineLocation === "venom" && cameraStream === "proc") setCameraStream("venom");
+    if (pipelineLocation === "venom" && cameraStream === "proc") setCameraStream("raw");
   }, [pipelineLocation, cameraStream]);
   const pipelineIdentity = pipeline.status ? [pipeline.status.revision, pipeline.status.transport_epoch, pipeline.status.camera_session].join(":") : "";
   const pipelineBusy = pipeline.busy;

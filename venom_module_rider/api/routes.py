@@ -349,6 +349,8 @@ async def camera(stream: str, request: Request):
         from .vision_preview import processed_camera
 
         return await processed_camera(request)
+    if stream == "raw" and request.query_params.get("vision") == "1":
+        stream = "vision-preview"
     return image_response(await service(request).camera(stream))
 
 

@@ -103,7 +103,9 @@ class RiderService:
         self.connection_observation: tuple[float, float, str] | None = None
         self.closed = False
         self.epoch = 0
+        self._preview_owner: tuple[str, float, str] | None = None
         self.native_admission_epoch = 0
+        self._pipeline_read_epoch = 0
         self.native_admission_mutating = 0
         self.sequences: dict[str, int] = {}
         self._selection_lock = asyncio.Lock()
@@ -253,8 +255,11 @@ class RiderService:
                 self.read_metrics.measure(metric, lambda: client.json(path))
             )
             self.inflight[path] = task
+            if path == CAMERA_PIPELINE_PATH:
+                self._pipeline_read_epoch = self.native_admission_epoch
         else:
             self.read_metrics.count(metric, "coalesced")
+        pipeline_epoch = self._pipeline_read_epoch
         try:
             await asyncio.wait({task})
             if task.cancelled():
@@ -263,20 +268,7 @@ class RiderService:
             self.check_session(session)
             if epoch != self.epoch:
                 raise RiderError("stale_device_session")
-            self.cache[path] = (time.monotonic(), payload)
-            self.last_seen = time.time()
-            self.read_observations[path] = (self.cache[path][0], self.last_seen, True)
-            from .evidence_observer import observe_received
-
-            observe_received(
-                self,
-                path,
-                payload,
-                session=session,
-                received_mono=self.cache[path][0],
-                received_at=self.last_seen,
-            )
-            return copy.deepcopy(payload)
+            return self._record_read(path, payload, session, pipeline_epoch)
         except Exception as exc:
             if session == self.session and epoch == self.epoch:
                 # An HTTP error from Pi still proves contact with the device.
@@ -301,6 +293,29 @@ class RiderService:
         finally:
             if task.done() and self.inflight.get(path) is task:
                 self.inflight.pop(path, None)
+
+    def _record_read(self, path, payload, session, pipeline_epoch):
+        if path == CAMERA_PIPELINE_PATH:
+            payload = {**payload, "_native_admission_epoch": pipeline_epoch}
+            if (
+                self.native_admission_mutating
+                or pipeline_epoch != self.native_admission_epoch
+            ):
+                return copy.deepcopy(payload)
+        self.cache[path] = (time.monotonic(), payload)
+        self.last_seen = time.time()
+        self.read_observations[path] = (self.cache[path][0], self.last_seen, True)
+        from .evidence_observer import observe_received
+
+        observe_received(
+            self,
+            path,
+            payload,
+            session=session,
+            received_mono=self.cache[path][0],
+            received_at=self.last_seen,
+        )
+        return copy.deepcopy(payload)
 
     @staticmethod
     def data(payload):
@@ -576,8 +591,8 @@ class RiderService:
                 await self._collect_navigation_failure(exc, started)
             raise
 
-    @staticmethod
-    def unsupported_pipeline():
+    def unsupported_pipeline(self):
+        self._preview_owner = None
         return {
             "supported": False,
             "error": "camera_pipeline_unsupported",
@@ -590,10 +605,28 @@ class RiderService:
             },
         }
 
+    def preview_owner(self):
+        """Passive, session-scoped observation for the optional Vision module."""
+        last = self._preview_owner
+        if self.native_admission_mutating or not last or last[0] != self.session:
+            return "unknown"
+        if time.monotonic() - last[1] > 5:
+            return "unknown"
+        return last[2]
+
+    def _observe_preview(self, status):
+        profile = status.get("profile") or {}
+        active = status.get("active_profile") or {}
+        owner = profile.get("analysis_location")
+        if active.get("analysis_location") != owner or owner not in ("local", "venom"):
+            owner = "unknown"
+        self._preview_owner = (self.session, time.monotonic(), owner)
+
     async def pipeline(self, *, force=False):
         """Read supported camera pipeline state with bounded legacy fallback."""
         if not force and time.monotonic() < self.pipeline_unavailable_until:
             return self.unsupported_pipeline()
+        admission_epoch = self.native_admission_epoch
         try:
             response = await self.read(CAMERA_PIPELINE_PATH, 0.2, force=force)
         except RiderError as exc:
@@ -619,6 +652,12 @@ class RiderService:
             response.get("_rider_response_received_mono"),
         )
         result = {**status, "supported": True, "_age_anchor": anchor}
+        if (
+            not self.native_admission_mutating
+            and admission_epoch == self.native_admission_epoch
+            and response.get("_native_admission_epoch") == admission_epoch
+        ):
+            self._observe_preview(result)
         if self.media_hub is not None:
             self.media_hub.update_anchor(result)
         return result
@@ -634,7 +673,9 @@ class RiderService:
         media = getattr(self, "media_hub", None)
         if media is not None:
             await media.invalidate()
+        self._preview_owner = None
         result = await self.mutate(CAMERA_PIPELINE_PATH, body, session)
+        self._observe_preview(result["data"])
         return {**result["data"], "supported": True}
 
     async def stop_camera(self, body, session):
@@ -673,10 +714,12 @@ class RiderService:
 
     async def camera(self, stream):
         """Read a fresh selected-camera frame and attach permitted capture metadata."""
-        if stream not in {"raw", "proc"}:
+        if stream not in {"raw", "proc", "vision-preview"}:
             raise RiderError("unknown_stream", 404)
         client = self.transport()
         pipeline = await self.pipeline()
+        if stream == "vision-preview":
+            stream = "proc" if self.preview_owner() == "local" else "raw"
         if (
             stream == "raw"
             and pipeline.get("supported")
