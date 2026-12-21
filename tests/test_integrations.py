@@ -462,7 +462,7 @@ async def test_mixed_fresh_reads_are_degraded_without_unknown_device_leak(servic
 
 @pytest.mark.parametrize(
     "runtime_version,package_version",
-    [("1.5.0", "99.0.0"), ("1.6.0", "1.0.0")],
+    [("1.11.0", "99.0.0"), ("1.12.0", "1.0.0")],
 )
 def test_real_core_loader_checks_runtime_abi_before_rider_import(
     runtime_version, package_version
@@ -497,7 +497,7 @@ def test_real_core_loader_checks_runtime_abi_before_rider_import(
             if call.args[0].startswith("venom_module_rider")
         ]
         diagnostic = app.state.optional_module_diagnostics[0]
-        if runtime_version == "1.5.0":
+        if runtime_version == "1.11.0":
             assert included == []
             assert rider_imports == []
             assert not any(
@@ -534,7 +534,7 @@ def test_real_core_loader_checks_runtime_abi_before_rider_import(
 def test_manifest_hook_is_opt_in_and_router_import_does_not_load_it():
     root = Path(__file__).parents[1]
     manifest = json.loads((root / "module.json").read_text())
-    assert manifest["backend"]["min_core_version"] == "1.6.0"
+    assert manifest["backend"]["min_core_version"] == "1.12.0"
     assert (
         manifest["backend"]["integration_provider_import"]
         == "venom_module_rider.integrations:observe_integration"

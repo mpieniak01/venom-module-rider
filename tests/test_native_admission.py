@@ -212,5 +212,9 @@ def test_snapshot_cannot_admit_old_buffered_source_or_forged_selected_hash(monke
             json=descriptor(current, perception=policy["perception"]),
         )
         assert response.status_code == 409
-        assert response.json()["detail"]["code"] == "vision_frame_expired"
+        # The expired frame may already have been evicted by the stream hub.
+        assert response.json()["detail"]["code"] in {
+            "vision_frame_expired",
+            "stream_frame_unavailable",
+        }
         assert calls == []
