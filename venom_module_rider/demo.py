@@ -441,8 +441,8 @@ class DemoPi:
             or self.owner != "manual"
             or not self.panel_id
             or self.panel_id != body.get("panel_id")
-            or body.get("intervene") is not None
-            or body.get("operator_intervention_version") is not None
+            or "intervene" in body
+            or "operator_intervention_version" in body
         ):
             return envelope({"error": "analog_hold_requires_panel_arm"}, status=409)
         transferred, error = self._operator_takeover(body, action)

@@ -193,6 +193,9 @@ async def pin_target_session(request: Request):
         yield
         return
     domain = request.app.state.rider
+    # select() checks the session again under the selection lock and must
+    # only wait for other requests, never its own dependency.
+    selecting = request.scope.get("endpoint") is select
     if physical is not None:
         if demo is not None or request.headers.get("X-Rider-Session") != physical:
             raise RiderError("stale_device_session", 409)
@@ -200,6 +203,9 @@ async def pin_target_session(request: Request):
         if not domain.physical_device:
             raise RiderError("device_required", 409)
         # No await between checking the session and preventing a device switch.
+        if selecting:
+            yield
+            return
         domain.device_requests += 1
         try:
             yield
@@ -209,6 +215,9 @@ async def pin_target_session(request: Request):
     domain.check_session(demo)
     if not domain.in_process_demo:
         raise RiderError("demo_required", 409)
+    if selecting:
+        yield
+        return
     domain.demo_requests += 1
     try:
         yield

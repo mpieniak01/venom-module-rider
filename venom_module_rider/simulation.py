@@ -32,9 +32,12 @@ class DemoSimulation:
     def update(self, deadline):
         now = time.monotonic()
         dt = max(0.0, min(now, deadline) - self.observed) if deadline else 0.0
-        self.x += math.cos(self.heading) * self.linear * dt
-        self.y += math.sin(self.heading) * self.linear * dt
-        self.heading -= self.yaw * dt
+        # Integrate the constant-speed arc independently of camera read frequency.
+        half = -self.yaw * dt / 2
+        distance = self.linear * dt * (math.sin(half) / half if half else 1.0)
+        self.x += math.cos(self.heading + half) * distance
+        self.y += math.sin(self.heading + half) * distance
+        self.heading += 2 * half
         self.observed = now
         if now >= deadline:
             self.linear = self.yaw = 0.0

@@ -342,10 +342,51 @@ async def test_device_guard_pins_reads_and_stop_to_selected_session(monkeypatch)
                 resume.set()
                 await pending
             assert not service.device_requests
-            await service.select(None, service.session)
+            switched = await client.post(
+                PREFIX + "config", headers=both, json={"device_id": None}
+            )
+            assert switched.status_code == 200, switched.text
             assert "device_guard_version" not in service.config()
             assert (
                 await client.get(PREFIX + "camera/raw", headers=both)
             ).status_code == 409
     finally:
         await service.close()
+
+
+def test_demo_config_does_not_pin_itself(simulator):
+    client, _ = simulator
+    response = client.post(PREFIX + "config", json={"device_id": None})
+    assert response.status_code == 200, response.text
+
+
+def test_null_intervention_cannot_enter_analog_takeover(simulator):
+    client, pi = simulator
+    arm(client, pi)
+    body = command(pi, "move", **hold())
+    body["operator_intervention_version"] = None
+    response = pi._apply_control(body, "move")
+    assert b"analog_hold_requires_panel_arm" in response.body
+    assert response.status_code == 409
+    assert not pi.safety()["moving"]
+
+
+def test_arc_is_independent_of_camera_polling(monkeypatch):
+    from venom_module_rider import simulation
+
+    now = 0.0
+    monkeypatch.setattr(
+        simulation, "time", type("Clock", (), {"monotonic": lambda: now})
+    )
+    single = simulation.DemoSimulation()
+    frequent = simulation.DemoSimulation()
+    single.linear = frequent.linear = 2.0
+    single.yaw = frequent.yaw = 1.0
+    for i in range(1, 11):
+        now = i / 10
+        frequent.update(1)
+    single.update(1)
+    assert (single.x, single.y, single.heading) == pytest.approx(
+        (frequent.x, frequent.y, frequent.heading)
+    )
+    assert single.y < 0 and single.x > 0
