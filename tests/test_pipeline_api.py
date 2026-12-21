@@ -337,6 +337,7 @@ def test_profile_proxy_preserves_pi_authority_and_old_device_capability(monkeypa
         status = client.get("/api/v1/rider/camera/pipeline").json()
         assert status["supported"] is True
         assert status["revision"] == 3
+        assert service.preview_owner() == "venom"
         source = warmup(client)
         connection = app.state.rider_stream.connection
         result = client.post(
@@ -365,6 +366,7 @@ def test_profile_proxy_preserves_pi_authority_and_old_device_capability(monkeypa
             },
         )
         assert conflict.status_code == 409
+        assert service.preview_owner() == "unknown"
         assert conflict.json()["detail"]["details"]["current_revision"] == 4
         pi.supported = False
         service.cache.clear()
@@ -383,6 +385,7 @@ def test_local_analysis_never_schedules_venom_model(monkeypatch):
         detector = Detector()
         app.state.rider_vision.detector = detector
         current = warmup(client)  # Explicit RAW stream is allowed.
+        assert service.preview_owner() == "local"
         response = client.get("/api/v1/rider/camera/venom")
         assert response.status_code == 409
         reference = client.post(

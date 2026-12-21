@@ -103,6 +103,7 @@ class RiderService:
         self.connection_observation: tuple[float, float, str] | None = None
         self.closed = False
         self.epoch = 0
+        self._preview_owner: tuple[str, float, str] | None = None
         self.native_admission_epoch = 0
         self.native_admission_mutating = 0
         self.sequences: dict[str, int] = {}
@@ -590,6 +591,23 @@ class RiderService:
             },
         }
 
+    def preview_owner(self):
+        """Passive, session-scoped observation for the optional Vision module."""
+        last = self._preview_owner
+        if self.native_admission_mutating or not last or last[0] != self.session:
+            return "unknown"
+        if time.monotonic() - last[1] > 5:
+            return "unknown"
+        return last[2]
+
+    def _observe_preview(self, status):
+        profile = status.get("profile") or {}
+        active = status.get("active_profile") or profile
+        owner = profile.get("analysis_location")
+        if active.get("analysis_location") != owner or owner not in ("local", "venom"):
+            owner = "unknown"
+        self._preview_owner = (self.session, time.monotonic(), owner)
+
     async def pipeline(self, *, force=False):
         """Read supported camera pipeline state with bounded legacy fallback."""
         if not force and time.monotonic() < self.pipeline_unavailable_until:
@@ -619,6 +637,8 @@ class RiderService:
             response.get("_rider_response_received_mono"),
         )
         result = {**status, "supported": True, "_age_anchor": anchor}
+        if not self.native_admission_mutating:
+            self._observe_preview(result)
         if self.media_hub is not None:
             self.media_hub.update_anchor(result)
         return result
@@ -634,7 +654,9 @@ class RiderService:
         media = getattr(self, "media_hub", None)
         if media is not None:
             await media.invalidate()
+        self._preview_owner = None
         result = await self.mutate(CAMERA_PIPELINE_PATH, body, session)
+        self._observe_preview(result["data"])
         return {**result["data"], "supported": True}
 
     async def stop_camera(self, body, session):
@@ -673,10 +695,12 @@ class RiderService:
 
     async def camera(self, stream):
         """Read a fresh selected-camera frame and attach permitted capture metadata."""
-        if stream not in {"raw", "proc"}:
+        if stream not in {"raw", "proc", "vision-preview"}:
             raise RiderError("unknown_stream", 404)
         client = self.transport()
         pipeline = await self.pipeline()
+        if stream == "vision-preview":
+            stream = "proc" if self.preview_owner() == "local" else "raw"
         if (
             stream == "raw"
             and pipeline.get("supported")
