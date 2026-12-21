@@ -107,6 +107,8 @@ class RiderService:
         self.native_admission_mutating = 0
         self.sequences: dict[str, int] = {}
         self._selection_lock = asyncio.Lock()
+        self.demo_requests = 0
+        self.device_requests = 0
         self.selection_file = selection_file
         self.switching = False
         self.selection_warning: str | None = None
@@ -122,12 +124,24 @@ class RiderService:
         self.refresh_task: asyncio.Task | None = None
         self.transport_cleanup: set[asyncio.Task] = set()
 
+    @property
+    def in_process_demo(self):
+        return bool(
+            self.device and self.device.mode == "demo" and self.factory is PiClient
+        )
+
+    @property
+    def physical_device(self):
+        return bool(self.device and self.device.mode == "device")
+
     def config(self):
         return {
             "devices": [device.public() for device in self.devices.values()],
             "device_id": self.device.id if self.device else None,
             "session": self.session,
             "selection_warning": self.selection_warning,
+            **({"demo_guard_version": 1} if self.in_process_demo else {}),
+            **({"device_guard_version": 1} if self.physical_device else {}),
         }
 
     def check_session(self, session):
@@ -164,6 +178,10 @@ class RiderService:
                 if persist:
                     persist_device(self.selection_file, device_id)
                 return self.config()
+            if self.demo_requests:
+                raise RiderError("demo_request_in_progress", 409)
+            if self.device_requests:
+                raise RiderError("device_request_in_progress", 409)
             self.switching = True
             self.stop_sample_events("auto_device_changed")
             try:
@@ -772,7 +790,7 @@ class RiderService:
             persist_device(self.selection_file, device_id)
         await self._close_transport()
         self.device = self.devices.get(device_id)
-        if self.device and self.device.mode == "demo" and self.factory is PiClient:
+        if self.device and self.in_process_demo:
             from .simulation import client as simulation_client
 
             self.client = simulation_client(self.device, self.demo_states)
@@ -810,15 +828,23 @@ class RiderService:
 
     async def _validate_maneuver_support(self, body, stop):
         """Check optional maneuver support without delaying STOP for telemetry."""
-        if (
-            not stop
-            and body.get("turn_mode") == "in_place"
-            and body.get("mode") != "release"
-        ):
-            controls = self.data(await self.read(CALIBRATION_CONTROLS_PATH, 0.2))
-            version = (controls.get("control_modes") or {}).get("in_place_turn_version")
+        if stop or body.get("mode") == "release":
+            return
+        required = []
+        if body.get("turn_mode") == "in_place":
+            required.append("in_place_turn")
+        if "analog" in body:
+            required.append("analog_hold")
+        if not required:
+            return
+        epoch = self.epoch
+        controls = self.data(await self.read(CALIBRATION_CONTROLS_PATH, 0.2))
+        if epoch != self.epoch:
+            raise RiderError("command_superseded")
+        for feature in required:
+            version = (controls.get("control_modes") or {}).get(feature + "_version")
             if type(version) is not int or version != 1:
-                raise RiderError("in_place_turn_unsupported", 409)
+                raise RiderError(feature + "_unsupported", 409)
 
     def _retire_control_requests(self, body, stop, priority, scoped_release):
         """Cancel only the intended gesture or invalidate older motion ownership."""

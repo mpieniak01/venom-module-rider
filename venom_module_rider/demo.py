@@ -65,6 +65,7 @@ class DemoPi:
         self.controls = copy.deepcopy(CONTRACTS["settings"])
         if simulate:
             self.controls["control_modes"]["in_place_turn_version"] = 1
+            self.controls["control_modes"]["analog_hold_version"] = 1
         self.library = copy.deepcopy(CONTRACTS["face"])
         self.runtime = {"running": False, **copy.deepcopy(self.library)}
         self.generation = uuid.uuid4().hex
@@ -279,6 +280,14 @@ class DemoPi:
         if camera:
             draw.rectangle((32, 30, 286, 142), outline="#61c8d4", width=3)
             draw.text((45, 65), "DEMO - no physical camera", fill="#cce3ee")
+            if self.simulation:
+                self.simulation.update(self.deadline)
+                draw.text(
+                    (45, 88),
+                    f"vx {self.simulation.linear:+.2f}  yaw {self.simulation.yaw:+.2f}",
+                    fill="#6ef7d7",
+                )
+                draw.text((45, 108), f"t {time.monotonic():.2f}", fill="#adc4de")
         else:
             self._draw_face(draw, spec)
         output = io.BytesIO()
@@ -425,6 +434,17 @@ class DemoPi:
         error = self._validate_control_envelope(body)
         if error is not None:
             return error
+        if "analog" in body and (
+            not self.simulation
+            or self.stale
+            or self.arming_mode != "operator"
+            or self.owner != "manual"
+            or not self.panel_id
+            or self.panel_id != body.get("panel_id")
+            or body.get("intervene") is not None
+            or body.get("operator_intervention_version") is not None
+        ):
+            return envelope({"error": "analog_hold_requires_panel_arm"}, status=409)
         transferred, error = self._operator_takeover(body, action)
         if error is not None:
             return error
@@ -510,7 +530,10 @@ class DemoPi:
         if body.get("settings_revision") != self.controls["revision"]:
             return envelope({"error": "manual_settings_stale"}, status=409)
         if action == "move":
-            self._move_control(body)
+            try:
+                self._move_control(body)
+            except ValueError as exc:
+                return envelope({"error": str(exc)}, status=409)
         elif action == "height":
             return self._height_control(body)
         else:
@@ -520,16 +543,17 @@ class DemoPi:
     def _move_control(self, body):
         """Set the simulated movement deadline and drive output."""
         if body.get("mode") == "release":
-            self.deadline = 0.0
+            deadline = 0.0
         else:
             duration = (
                 self.controls["control_modes"]["hold_timeout_ms"] / 1000
                 if body.get("mode") == "hold"
                 else self.controls["directions"][body["direction"]]["duration"]
             )
-            self.deadline = time.monotonic() + duration
+            deadline = time.monotonic() + duration
         if self.simulation:
             self.simulation.drive(self, body)
+        self.deadline = deadline
 
     def _height_control(self, body):
         """Validate calibrated height before changing fixture state."""

@@ -185,11 +185,42 @@ async def guard(request: Request):
         raise RiderError("environment_read_only", 403) from exc
 
 
+async def pin_target_session(request: Request):
+    """Pin explicit XR reads and commands to one target, without serializing STOP."""
+    demo = request.headers.get("X-Rider-Demo-Session")
+    physical = request.headers.get("X-Rider-Device-Session")
+    if demo is None and physical is None:
+        yield
+        return
+    domain = request.app.state.rider
+    if physical is not None:
+        if demo is not None or request.headers.get("X-Rider-Session") != physical:
+            raise RiderError("stale_device_session", 409)
+        domain.check_session(physical)
+        if not domain.physical_device:
+            raise RiderError("device_required", 409)
+        # No await between checking the session and preventing a device switch.
+        domain.device_requests += 1
+        try:
+            yield
+        finally:
+            domain.device_requests -= 1
+        return
+    domain.check_session(demo)
+    if not domain.in_process_demo:
+        raise RiderError("demo_required", 409)
+    domain.demo_requests += 1
+    try:
+        yield
+    finally:
+        domain.demo_requests -= 1
+
+
 router = APIRouter(
     prefix="/api/v1/rider",
     tags=["rider"],
     route_class=RiderRoute,
-    dependencies=[Depends(guard)],
+    dependencies=[Depends(guard), Depends(pin_target_session)],
     lifespan=lifespan,
 )
 
