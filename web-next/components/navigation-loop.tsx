@@ -395,7 +395,7 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
   /** Render the MotionPane section using this render's captured state. */
   function renderMotionPane(){
     return (<div hidden={operatorDraft.pane!=="motion"} data-testid="operator-motion-pane">
-            <div hidden={view!=="manual"}><ManualPad client={client} t={t} language={language} compact minimal/>{(safety.owner!=="manual"&&safety.state==="ARMED")&&<Button data-testid="takeover-manual" disabled={!connected||!!client.busy} onClick={()=>void client.takeManual(t("manual"))}>{t("takeManual")}</Button>}</div>
+            <div hidden={view!=="manual"}><ManualPad client={client} t={t} language={language} compact minimal takeoverAction={safety.owner!=="manual"&&safety.state==="ARMED"?<Button data-testid="takeover-manual" disabled={!connected||!!client.busy} onClick={()=>void client.takeManual(t("manual"))}>{t("takeManual")}</Button>:null}/></div>
             {view==="manual"&&<FiguresPanel client={client} t={t}/>}
             {view==="manual"&&studyRecording&&<PulseTrialsPanel client={client} t={t} recording={studyRecording}/>}
             {view!=="manual"&&draft&&<div data-testid="automatic-motion-settings">        <div className={styles.grid}>

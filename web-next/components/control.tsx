@@ -64,7 +64,7 @@ function safetyLabel(state:unknown):string {
   return "unknown";
 }
 /** Render separate legacy and in-place gestures using Pi-owned motion settings. */
-export function ManualPad({ client, t, language, compact = false, minimal = false, children }: { client: RiderClient; t: Translator; language: string; compact?: boolean; minimal?: boolean; children?: ReactNode }) {
+export function ManualPad({ client, t, language, compact = false, minimal = false, children, takeoverAction }: { client: RiderClient; t: Translator; language: string; compact?: boolean; minimal?: boolean; children?: ReactNode; takeoverAction?: ReactNode }) {
   const [mode, setMode] = useState<"pulse" | "continuous">("pulse");
   const helpId = useId();
   const safety = safetyOf(client.status);
@@ -101,8 +101,12 @@ export function ManualPad({ client, t, language, compact = false, minimal = fals
       <button type="button" className={`${styles.padCenter} ${styles.padStop}`} style={{ gridRow: 2, gridColumn: 2 }} aria-label={t("stopMotors")} title={t("stopHint")} data-testid="rider-pad-stop" onClick={() => void client.stopManual().catch(() => undefined)}><CircleStop size={27} /><span>{t("stopShort")}</span></button>
     </div>
     {minimal && modeControl}
-    {safety.state==="ESTOP"&&<Button data-testid="rider-clear-estop" disabled={!!client.busy} onClick={()=>void client.command({action:"clear_estop",operator_consent:true,operator_plan:t("clearStop")})}>{t("clearStop")}</Button>}
     <ManualPadFeedback client={client} t={t} minimal={minimal} continuous={continuous} safety={safety} feedback={feedback} helpId={helpId}>{children}</ManualPadFeedback>
+    {(takeoverAction !== undefined || safety.state === "ESTOP") && <div className={styles.manualSafetyAction}>
+      {safety.state === "ESTOP"
+        ? <Button data-testid="rider-clear-estop" disabled={!!client.busy} onClick={()=>void client.command({action:"clear_estop",operator_consent:true,operator_plan:t("clearStop")})}>{t("clearStop")}</Button>
+        : takeoverAction}
+    </div>}
   </div>;
 }
 /** Render manual status badges without changing their gesture or safety meaning. */
