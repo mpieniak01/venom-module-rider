@@ -502,7 +502,7 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
   const startTask=useRef<Promise<unknown>|null>(null);
   const stopping=useRef(false);
   const settingsRef=useRef<HTMLElement>(null);
-  const railRef=useRef<HTMLDivElement>(null);
+  const railRef=useRef<HTMLElement>(null);
   const workspaceDetailsRef=useRef<HTMLDetailsElement>(null);
   const preparationRef=useRef<HTMLDetailsElement>(null);
   const [detailsOpen,setDetailsOpen]=useState(false);
@@ -864,7 +864,7 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
   useEffect(()=>{
     if(freshObservation(loopState,goals))setRecoveryFailure(null);
   },[loopState,goals]);
-  const showModelTuning = () => { setOperatorDraft(previous=>({...previous,pane:"model"})); if(railRef.current)railRef.current.scrollTop=0; };
+  const showModelTuning = () => { setOperatorDraft(previous=>({...previous,pane:"model"})); railRef.current?.scrollIntoView({block:"start"}); };
   const showPreparation = () => {
     if (preparationRef.current) { preparationRef.current.open=true; preparationRef.current.scrollIntoView({block:"nearest",behavior:"smooth"}); }
     // This explicit operator action prepares observation only, never motion.
@@ -923,17 +923,17 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
     <div className={styles.driveWorkspace}>
       <div className={styles.workspaceContent} data-testid="workspace-content" role="region" aria-label={t("workspaceObservation")}>
         {renderWorkspaceCamera()}
-        {renderWorkspaceMessages()}
       </div>
-      <aside className={styles.tuningRail} aria-label={t("operator.tuning")} data-testid="operator-tuning">
+      <aside ref={railRef} className={styles.tuningRail} aria-label={t("operator.tuning")} data-testid="operator-tuning">
         <div className={styles.tuningTabs} role="tablist" aria-label={t("operator.tuning")}>{(["motion","model"] as const).map(pane=><Button key={pane} role="tab" aria-selected={operatorDraft.pane===pane} data-testid={"tuning-tab-"+pane} tone={operatorDraft.pane===pane?"primary":undefined} onClick={()=>setOperatorDraft(previous=>({...previous,pane}))}>{t("operator."+pane)}</Button>)}</div>
-        <div ref={railRef} className={styles.tuningBody}>
+        <div className={styles.tuningBody}>
           {renderMotionPane()}
           {renderModelPane()}
         </div>
         {renderSettingsFooter()}
       </aside>
     </div>
+    {renderWorkspaceMessages()}
     </div>
     <div className={styles.workspaceSecondary} data-testid="workspace-secondary">
       {renderPreparation()}

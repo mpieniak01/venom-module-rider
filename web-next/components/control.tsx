@@ -87,18 +87,20 @@ export function ManualPad({ client, t, language, compact = false, minimal = fals
     setMode(next);
   };
   const feedback = manualFeedback(client.status, client.manualRequest, client.controlFresh);
-  return <div className={styles.manualPad} data-testid="manual-pad" data-mode={mode}>
-    <label className={styles.padMode}>
+  const modeControl = <label className={styles.padMode}>
       <span>{t("manualDrivingMode")}</span>
       <Select value={mode} data-testid="rider-manual-mode" onChange={event => chooseMode(event.target.value as "pulse" | "continuous")}>
         <option value="pulse">{t("pulsePad")}</option>
         <option value="continuous">{t("continuousPad")}</option>
       </Select>
-    </label>
+    </label>;
+  return <div className={styles.manualPad} data-testid="manual-pad" data-mode={mode}>
+    {!minimal && modeControl}
     <div className={styles.pad} role="group" aria-label={t("manual")} aria-describedby={minimal ? undefined : helpId} data-mode={mode}>
       {arrows.map(arrow => <ManualArrow key={arrow.direction+(arrow.turnMode??"")} client={client} t={t} language={language} compact={compact} continuous={continuous} available={available} settings={settings} directions={directions} speedDescriptor={speedDescriptor} arrow={arrow} pointerDown={pointerDown}/>)}
       <button type="button" className={`${styles.padCenter} ${styles.padStop}`} style={{ gridRow: 2, gridColumn: 2 }} aria-label={t("stopMotors")} title={t("stopHint")} data-testid="rider-pad-stop" onClick={() => void client.stopManual().catch(() => undefined)}><CircleStop size={27} /><span>{t("stopShort")}</span></button>
     </div>
+    {minimal && modeControl}
     {safety.state==="ESTOP"&&<Button data-testid="rider-clear-estop" disabled={!!client.busy} onClick={()=>void client.command({action:"clear_estop",operator_consent:true,operator_plan:t("clearStop")})}>{t("clearStop")}</Button>}
     <ManualPadFeedback client={client} t={t} minimal={minimal} continuous={continuous} safety={safety} feedback={feedback} helpId={helpId}>{children}</ManualPadFeedback>
   </div>;
@@ -155,12 +157,15 @@ type CompactPostureProps={client:RiderClient;t:Translator;language:string;draftH
 function CompactPosture({client,t,language,draftHeight,setDraftHeight,target,descriptor,heightAvailable,balance,balanceDescriptor,capabilities}:CompactPostureProps){
     const value = draftHeight ?? (finite(target.value) ? target.value : descriptor.minimum);
     const chosen = draftHeight !== null || finite(target.value);
+    const heightLabel = heightAvailable
+      ? `${t("operator.height")} · ${descriptor.display_unit ?? "SDK"} (${descriptor.minimum}–${descriptor.maximum})`
+      : t("operator.height");
     const valid = finite(value) && Number.isInteger(value) && finite(descriptor.minimum) && finite(descriptor.maximum)
       && value >= descriptor.minimum && value <= descriptor.maximum
       && (!finite(descriptor.step) || descriptor.step <= 0 || Number.isInteger((value - descriptor.minimum) / descriptor.step));
     return <div className={styles.operatorPosture} data-testid="operator-posture">
       <div className={styles.operatorHeight}>
-        <Field label={t("operator.height") + " · " + (descriptor.display_unit ?? "SDK") + " (" + descriptor.minimum + "–" + descriptor.maximum + ")"}>
+        <Field label={heightLabel}>
           <div className={styles.flex}><Range data-testid="operator-height" aria-label={t("operator.height")} value={finite(value) ? value : 0}
             min={descriptor.minimum} max={descriptor.maximum} step={descriptor.step ?? 1}
             disabled={!client.canMutate || !heightAvailable || !!client.busy}

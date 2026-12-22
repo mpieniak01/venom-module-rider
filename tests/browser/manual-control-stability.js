@@ -54,11 +54,17 @@ async page => {
   try {
     await page.goto(base+"/rider");
     await page.getByTestId("workspace-manual").click();
-    const ids=["rider-forward","rider-left","rider-pad-stop","rider-right","rider-backward"];
+    const ids=["rider-forward","rider-left","rider-pad-stop","rider-right","rider-backward","rider-spin-left","rider-spin-right"];
     const bounds=async()=>Promise.all(ids.map(id=>page.getByTestId(id).boundingBox()));
     const same=async(expected,label)=>{
       const actual=await bounds();
       actual.forEach((box,i)=>check(box&&expected[i]&&Math.abs(box.y-expected[i].y)<=1&&Math.abs(box.x-expected[i].x)<=1,label+": "+ids[i]+" moved from "+JSON.stringify(expected[i])+" to "+JSON.stringify(box)));
+    };
+    const checkTuningScroll=async viewport=>{
+      const scrollbars=await page.getByTestId("operator-tuning").evaluate(el=>{
+        return [el,...el.querySelectorAll("*")].filter(node=>node.scrollHeight>node.clientHeight+2&&["auto","scroll"].includes(getComputedStyle(node).overflowY)).map(node=>node.className);
+      });
+      check(scrollbars.length===0,"nested tuning scrollbars at "+viewport.width+": "+scrollbars.join(", "));
     };
     for(const viewport of [{width:1440,height:1000},{width:1280,height:720},{width:390,height:844}]){
       await page.setViewportSize(viewport);
@@ -69,16 +75,30 @@ async page => {
       const initial=await bounds();
       const camera=page.getByTestId("workspace-content").locator("img").first();
       const cameraBefore=await camera.boundingBox();
-      const messageBox=await page.getByTestId("workspace-messages").boundingBox();
-      check(cameraBefore&&messageBox&&messageBox.y>=cameraBefore.y+cameraBefore.height,"messages must be below camera");
+      const cameraPanel=await page.getByTestId("workspace-content").boundingBox();
+      const rail=await page.getByTestId("operator-tuning").boundingBox();
+      const pad=await page.getByTestId("manual-pad").locator('[role="group"]').boundingBox();
+      const mode=await page.getByTestId("rider-manual-mode").boundingBox();
+      check(cameraBefore&&cameraPanel&&rail&&pad&&mode,"workspace geometry missing");
+      check(mode.y>=pad.y+pad.height,"mode selector must be below the directional pad");
+      check(initial.every(box=>box&&box.width>=56&&Math.abs(box.width-box.height)<=1&&box.width===initial[0].width),"direction and STOP targets must share square dimensions");
+      await checkTuningScroll(viewport);
+      if(viewport.width>=1280)check(Math.abs(cameraPanel.y-rail.y)<=1&&Math.abs(cameraPanel.height-rail.height)<=1,"desktop panels must align");
+      check(!(await page.getByTestId("operator-posture").innerText()).includes("undefined"),"unavailable height exposes undefined bounds");
       motionActive=true;
       await page.getByTestId("takeover-manual").waitFor({state:"visible"});
       await same(initial,"owner/notice transition "+viewport.width);
+      const messageBox=await page.getByTestId("workspace-messages").boundingBox();
+      check(messageBox&&messageBox.y>=Math.max(cameraPanel.y+cameraPanel.height,rail.y+rail.height)-1,"messages must be below both panels");
       motionActive=false;
       await wait(async()=>!(await page.getByTestId("takeover-manual").count()),"disarmed state not applied");
       await same(initial,"notice cleared "+viewport.width);
       const cameraAfter=await camera.boundingBox();
       check(cameraAfter&&Math.abs(cameraAfter.y-cameraBefore.y)<=1&&Math.abs(cameraAfter.height-cameraBefore.height)<=1,"message changed camera geometry");
+      await page.getByTestId("tuning-tab-model").click();
+      await checkTuningScroll(viewport);
+      await page.getByTestId("tuning-tab-motion").click();
+      await page.getByTestId("rider-page").evaluate(el=>{el.scrollTop=0;});
     }
     check(calls.length===0,"layout test sent a mutation");
     return {pass:true,viewports:3,robot_contacted:false};
