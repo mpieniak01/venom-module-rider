@@ -122,8 +122,9 @@ async def test_wire_exclusions_cannot_be_lost_by_native_ingest(header):
     async with hub.lease(domain, profile) as conn:
         await emit(client, replace(incoming, received_mono=10.0))
         assert conn.received == 1
+        reader = RiderObservationReader(hub, episode_id="trial-3")
         with pytest.raises(RiderError, match="stream_frame_unavailable"):
-            RiderObservationReader(hub, episode_id="trial-3").latest()
+            reader.latest()
     await hub.close()
 
 
