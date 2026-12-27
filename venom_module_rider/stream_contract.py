@@ -132,6 +132,7 @@ class NativeFrame:
     payload: bytes
     received_mono: float
     age_floor_ms: float = 0.0
+    observation_eligible: bool = True
 
     def age_ms(self, now):
         # frame_age_ms was sampled by Pi immediately before sending this part.
@@ -148,6 +149,32 @@ class NativeFrame:
     def validate_payload(self):
         if hashlib.sha256(self.payload).hexdigest() != self.source.sha256:
             raise RiderError("stream_hash_mismatch", 502)
+
+
+def observation_headers_match(
+    headers: dict[str, str], source: SourceDescription
+) -> bool:
+    """Preserve optional wire exclusions without changing preview admission."""
+    if "x-rider-frame-age-ms" in headers:
+        try:
+            age = float(headers["x-rider-frame-age-ms"])
+        except ValueError:
+            return False
+        if not (age >= 0 and abs(age - source.frame_age_ms) <= 0.01):
+            return False
+    expected = {
+        "x-rider-camera-session": source.camera_session,
+        "x-rider-transport-epoch": str(source.transport_epoch),
+        "x-rider-pipeline-revision": str(source.pipeline_revision),
+        "x-rider-sequence": str(source.sequence),
+        "x-rider-frame-id": source.frame_id,
+        "x-rider-captured-monotonic-ns": str(source.captured_monotonic_ns),
+    }
+    return (
+        headers.get("x-rider-placeholder", "false").lower() == "false"
+        and headers.get("x-rider-stale", "false").lower() == "false"
+        and all(headers.get(key, value) == value for key, value in expected.items())
+    )
 
 
 def canonical_jpeg(frame: NativeFrame) -> bytes:
