@@ -153,3 +153,29 @@ async def test_corruption_stale_age_and_mid_read_epoch_change_fail_closed():
         with pytest.raises(RiderError, match="stream_epoch_changed"):
             reader.latest()
     await hub.close()
+
+
+async def test_transport_loss_blocks_observation_before_async_cleanup():
+    import asyncio
+
+    from venom_module_rider.service import RiderService
+
+    client, _, profile, hub = setup(clock=lambda: 10.0)
+    service = RiderService(())
+    service.client = client
+    service.media_hub = hub
+    reader = RiderObservationReader(hub, episode_id="trial-5")
+    async with hub.lease(service, profile):
+        await emit(client, native(now=10.0))
+        service.cancel_pending_motion()
+        assert reader.latest()[0]["sequence"] == 1
+        await emit(client, native(2, now=10.0))
+        service._transport_invalidated(client)
+        # No await between invalidation and the attempted read.
+        with pytest.raises(RiderError, match="stream_unavailable"):
+            reader.latest()
+        await asyncio.gather(*service.transport_cleanup)
+    async with hub.lease(service, profile):
+        await emit(client, native(2, now=10.0))
+        assert reader.latest()[0]["sequence"] == 2
+    await hub.close()

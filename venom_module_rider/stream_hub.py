@@ -42,6 +42,7 @@ class StreamConnection:
     rejected: int = 0
     reconnects: int = 0
     closed: bool = False
+    transport_invalidated: bool = False
 
 
 class NativeStreamHub:

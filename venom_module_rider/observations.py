@@ -28,6 +28,7 @@ class RiderObservationReader:
             hub.closed
             or conn is None
             or conn.closed
+            or conn.transport_invalidated
             or conn.error
             or conn.reader is None
             or conn.reader.done()
@@ -48,6 +49,7 @@ class RiderObservationReader:
             hub.closed
             or hub.connection is not conn
             or conn.closed
+            or conn.transport_invalidated
             or conn.binding != binding
             or binding[2:]
             != (source.transport_epoch, source.camera_session, source.pipeline_revision)
