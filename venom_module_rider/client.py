@@ -633,7 +633,11 @@ class PiClient:
         """Validate each chunk frame before publishing it to the current generation."""
         from pydantic import ValidationError
 
-        from .stream_contract import NativeFrame, SourceDescription
+        from .stream_contract import (
+            NativeFrame,
+            SourceDescription,
+            observation_headers_match,
+        )
 
         for offset in range(0, len(incoming), 16384):
             chunk = incoming[offset : offset + 16384]
@@ -644,7 +648,12 @@ class PiClient:
                     )
                 except (ValueError, ValidationError) as exc:
                     raise RiderError("stream_invalid_source", 502) from exc
-                frame = NativeFrame(source, payload, time.monotonic())
+                frame = NativeFrame(
+                    source,
+                    payload,
+                    time.monotonic(),
+                    observation_eligible=observation_headers_match(headers, source),
+                )
                 frame.validate_payload()
                 self._check_generation(generation)
                 if self._media_token is token:

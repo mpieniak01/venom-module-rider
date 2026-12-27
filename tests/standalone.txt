@@ -1,3 +1,4 @@
+tests/test_observations.py
 tests/test_stream_framing.py
 tests/test_stream_contract.py
 tests/test_age_anchor.py

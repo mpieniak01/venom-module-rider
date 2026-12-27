@@ -523,6 +523,31 @@ ARM and is independent of the motor intent/STOP lane. Browse and label sessions
 with Pi disconnected. See [Sample sessions v1](docs/SAMPLES_V1.md) for operator
 flow, limits, source clocks, local import, API and rollback.
 
+### Passive native observations
+
+On the event loop that owns an already active native stream, keep one reader
+per episode and call `latest()` once per sample.
+
+```python
+from venom_module_rider.observations import RiderObservationReader
+
+reader = RiderObservationReader(app.state.rider_stream, episode_id="trial-1")
+metadata, jpeg = reader.latest()
+```
+
+This returns a JSON-compatible `ObservationV1` dictionary and the original JPEG
+bytes in native orientation. Calibrate against that orientation. The reader
+never starts a camera, acquires a lease, waits for another frame or writes files.
+`RiderError` means the current sample is unavailable. Repeated or earlier numbers
+within the same camera session and transport epoch are refused. A camera restart
+can reuse a number under a new epoch. Preserve `origin_id` (native SHA-256)
+across derived images to identify repeated evidence.
+
+`source_ms` is Pi monotonic capture time. `received_ms` uses the host monotonic
+clock. Never subtract the two. `age_floor_ms` is the Pi-reported age at send,
+a lower bound at receipt. The hub's more conservative age check still applies.
+Exposure on the host timeline and image quality remain unknown until measured.
+
 ## Source recordings and offline replay
 
 In **Samples**, **Record session** retains one RAW MJPEG source, its indexed

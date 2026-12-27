@@ -756,6 +756,10 @@ class RiderService:
         if self.client is not client:
             return
         self.epoch += 1
+        # Reject buffered evidence synchronously, before the hub cleanup task.
+        connection = getattr(self.media_hub, "connection", None)
+        if connection is not None:
+            connection.transport_invalidated = True
         self.stop_sample_events("auto_transport_changed")
         if self.conversation_invalidator:
             self.conversation_invalidator()
