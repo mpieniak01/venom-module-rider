@@ -116,10 +116,25 @@ async page => {
       await page.getByTestId("tuning-tab-motion").click();
       await page.getByTestId("rider-page").evaluate(el=>{el.scrollTop=0;});
       if(viewport.width>=1280&&viewport.height>=740){
-        await page.getByTestId("operator-tuning").evaluate(el=>{const panel=el.querySelector('[class*="tuningBody"]');panel.scrollTop=panel.scrollHeight;});
+        const scrolled=await page.getByTestId("operator-tuning").evaluate(el=>{
+          const panel=el.querySelector('[class*="tuningBody"]');
+          // Ensure the fixture exercises overflow even if the real options fit.
+          const spacer=document.createElement("div");
+          spacer.dataset.scrollFixture="true";
+          spacer.style.height=panel.clientHeight+"px";
+          spacer.setAttribute("aria-hidden","true");
+          panel.append(spacer);
+          panel.scrollTop=panel.scrollHeight;
+          return panel.scrollTop>0&&panel.scrollHeight>panel.clientHeight&&["auto","scroll"].includes(getComputedStyle(panel).overflowY);
+        });
+        check(scrolled,"tuning options must actually scroll");
         await same(initial,"options scrolled");
         await sameCamera("options scrolled");
-        await page.getByTestId("operator-tuning").evaluate(el=>{el.querySelector('[class*="tuningBody"]').scrollTop=0;});
+        await page.getByTestId("operator-tuning").evaluate(el=>{
+          const panel=el.querySelector('[class*="tuningBody"]');
+          panel.scrollTop=0;
+          panel.querySelector("[data-scroll-fixture]").remove();
+        });
         await page.getByTestId("workspace-settings-toggle").click();
         await page.waitForTimeout(300);
         await sameCamera("workspace details opened");
