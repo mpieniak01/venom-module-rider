@@ -395,7 +395,6 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
   /** Render the MotionPane section using this render's captured state. */
   function renderMotionPane(){
     return (<div hidden={operatorDraft.pane!=="motion"} data-testid="operator-motion-pane">
-            <div hidden={view!=="manual"}><ManualPad client={client} t={t} language={language} compact minimal takeoverAction={safety.owner!=="manual"&&safety.state==="ARMED"?<Button data-testid="takeover-manual" disabled={!connected||!!client.busy} onClick={()=>void client.takeManual(t("manual"))}>{t("takeManual")}</Button>:null}/></div>
             {view==="manual"&&<FiguresPanel client={client} t={t}/>}
             {view==="manual"&&studyRecording&&<PulseTrialsPanel client={client} t={t} recording={studyRecording}/>}
             {view!=="manual"&&draft&&<div data-testid="automatic-motion-settings">        <div className={styles.grid}>
@@ -914,17 +913,18 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
         <Button data-testid="workspace-settings-toggle" aria-expanded={detailsOpen} aria-controls="rider-workspace-details" onClick={()=>{if(workspaceDetailsRef.current){workspaceDetailsRef.current.open=!workspaceDetailsRef.current.open;if(workspaceDetailsRef.current.open)workspaceDetailsRef.current.scrollIntoView({block:"nearest",behavior:"smooth"});}}}>{t("cockpitDetails")}</Button>
       </div>
     </div>
-    <div className={styles.commandDeck} data-testid="command-deck" hidden={view === "manual"}>
-        {renderAutomaticCommands()}
-        {renderJourneyCommands()}
-
-
-    </div>
     <div className={styles.driveWorkspace}>
       <div className={styles.workspaceContent} data-testid="workspace-content" role="region" aria-label={t("workspaceObservation")}>
         {renderWorkspaceCamera()}
       </div>
       <aside ref={railRef} className={styles.tuningRail} aria-label={t("operator.tuning")} data-testid="operator-tuning">
+        <div className={styles.primaryControls}>
+          <div hidden={view!=="manual"}><ManualPad client={client} t={t} language={language} compact minimal takeoverAction={safety.owner!=="manual"&&safety.state==="ARMED"?<Button data-testid="takeover-manual" disabled={!connected||!!client.busy} onClick={()=>void client.takeManual(t("manual"))}>{t("takeManual")}</Button>:null}/></div>
+          <div className={styles.commandDeck} data-testid="command-deck" hidden={view === "manual"}>
+            {renderAutomaticCommands()}
+            {renderJourneyCommands()}
+          </div>
+        </div>
         <div className={styles.tuningTabs} role="tablist" aria-label={t("operator.tuning")}>{(["motion","model"] as const).map(pane=><Button key={pane} role="tab" aria-selected={operatorDraft.pane===pane} data-testid={"tuning-tab-"+pane} tone={operatorDraft.pane===pane?"primary":undefined} onClick={()=>setOperatorDraft(previous=>({...previous,pane}))}>{t("operator."+pane)}</Button>)}</div>
         <div className={styles.tuningBody}>
           {renderMotionPane()}
@@ -932,14 +932,14 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
         </div>
         {renderSettingsFooter()}
       </aside>
-    </div>
-    {renderWorkspaceMessages()}
-    </div>
-    <div className={styles.workspaceSecondary} data-testid="workspace-secondary">
-      {renderPreparation()}
-      <CameraDetails client={client} t={t} language={language}/>
-      {recording&&<details className={styles.workspaceDisclosure} data-testid="recording-tools"><summary>{t("workspace.recording")}</summary><div className={styles.disclosureBody}>{recording}</div></details>}
+      <div className={styles.workspaceSecondary} data-testid="workspace-secondary">
+        {renderWorkspaceMessages()}
+        {renderPreparation()}
+        <CameraDetails client={client} t={t} language={language}/>
+        {recording&&<details className={styles.workspaceDisclosure} data-testid="recording-tools"><summary>{t("workspace.recording")}</summary><div className={styles.disclosureBody}>{recording}</div></details>}
         {renderWorkspaceDetails()}
+      </div>
+    </div>
     </div>
   </section>;
 }
