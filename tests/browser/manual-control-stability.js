@@ -65,7 +65,7 @@ async page => {
       const scrollbars=await page.getByTestId("operator-tuning").evaluate(el=>{
         return [el,...el.querySelectorAll("*")].filter(node=>node.scrollHeight>node.clientHeight+2&&["auto","scroll"].includes(getComputedStyle(node).overflowY)).map(node=>node.className);
       });
-      check(scrollbars.length===0,"nested tuning scrollbars at "+viewport.width+": "+scrollbars.join(", "));
+      check(scrollbars.length<=1&&scrollbars.every(name=>name.includes("tuningBody")),"unexpected tuning scrollbars at "+viewport.width+": "+scrollbars.join(", "));
     };
     for(const viewport of [{width:1440,height:1000},{width:1280,height:720},{width:390,height:844}]){
       await page.setViewportSize(viewport);
@@ -84,11 +84,12 @@ async page => {
       check(mode.y>=pad.y+pad.height,"mode selector must be below the directional pad");
       check(initial.every(box=>box&&box.width>=56&&Math.abs(box.width-box.height)<=1&&box.width===initial[0].width),"direction and STOP targets must share square dimensions");
       await checkTuningScroll(viewport);
-      if(viewport.width>=1280)check(Math.abs(cameraPanel.y-rail.y)<=1&&Math.abs(cameraPanel.height-rail.height)<=1,"desktop panels must align");
+      if(viewport.width>=1280)check(Math.abs(cameraPanel.y-rail.y)<=1&&cameraPanel.x+cameraPanel.width<=rail.x,"camera and primary controls must align side by side");
+      check(cameraBefore.height>=180&&cameraBefore.height<=420,"preview height must be bounded by the viewport");
       check(!(await page.getByTestId("operator-posture").innerText()).includes("undefined"),"unavailable height exposes undefined bounds");
       const sameCamera=async label=>{
         const current=await camera.boundingBox();
-        check(current&&Math.abs(current.y-cameraBefore.y)<=1&&Math.abs(current.height-cameraBefore.height)<=1,label+": camera changed geometry");
+        check(current&&["x","y","width","height"].every(key=>Math.abs(current[key]-cameraBefore[key])<=1),label+": camera changed geometry");
       };
       motionActive=true;
       await page.getByTestId("takeover-manual").waitFor({state:"visible"});
@@ -101,15 +102,38 @@ async page => {
       await sameCamera("estop transition");
       estop=false;
       const messageBox=await page.getByTestId("workspace-messages").boundingBox();
-      check(messageBox&&messageBox.y>=Math.max(cameraPanel.y+cameraPanel.height,rail.y+rail.height)-1,"messages must be below both panels");
+      check(messageBox&&messageBox.y>=cameraPanel.y+cameraPanel.height-1,"messages must be below the camera");
       motionActive=false;
       await wait(async()=>!(await page.getByTestId("takeover-manual").count())&&!(await page.getByTestId("rider-clear-estop").count()),"disarmed state not applied");
       await same(initial,"notice cleared "+viewport.width);
       const cameraAfter=await camera.boundingBox();
       check(cameraAfter&&Math.abs(cameraAfter.y-cameraBefore.y)<=1&&Math.abs(cameraAfter.height-cameraBefore.height)<=1,"message changed camera geometry");
       await page.getByTestId("tuning-tab-model").click();
+      await page.getByTestId("rider-page").evaluate(el=>{el.scrollTop=0;});
+      await same(initial,"model settings opened");
+      await sameCamera("model settings opened");
       await checkTuningScroll(viewport);
       await page.getByTestId("tuning-tab-motion").click();
+      await page.getByTestId("rider-page").evaluate(el=>{el.scrollTop=0;});
+      if(viewport.width>=1280&&viewport.height>=740){
+        await page.getByTestId("operator-tuning").evaluate(el=>{const panel=el.querySelector('[class*="tuningBody"]');panel.scrollTop=panel.scrollHeight;});
+        await same(initial,"options scrolled");
+        await sameCamera("options scrolled");
+        await page.getByTestId("operator-tuning").evaluate(el=>{el.querySelector('[class*="tuningBody"]').scrollTop=0;});
+        await page.getByTestId("workspace-settings-toggle").click();
+        await page.waitForTimeout(300);
+        await sameCamera("workspace details opened");
+        await page.getByTestId("workspace-settings-toggle").click();
+      }
+      await page.getByTestId("workspace-automatic").click();
+      await page.getByTestId("rider-page").evaluate(el=>{el.scrollTop=0;});
+      await sameCamera("automatic mode");
+      await page.getByTestId("workspace-journey").click();
+      await page.getByTestId("rider-page").evaluate(el=>{el.scrollTop=0;});
+      await sameCamera("journey mode");
+      await page.getByTestId("workspace-manual").click();
+      await page.getByTestId("rider-page").evaluate(el=>{el.scrollTop=0;});
+      await sameCamera("manual mode");
       const legend=page.getByTestId("directional-results");
       const analysis=page.getByRole("button",{name:"Wizja Venom",exact:true});
       const raw=page.getByRole("button",{name:"Obraz surowy",exact:true});

@@ -325,7 +325,7 @@
 .commandReason > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .commandReason .button { flex-shrink:0; height:36px; min-height:36px; padding:0 8px; }
 .commandAccess { flex-shrink:0; margin-left:auto; }
-.driveWorkspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(320px, min(38%,410px)); align-items:stretch; gap:16px; min-height:clamp(560px,calc(100dvh - 300px),660px); min-width:0; }
+.driveWorkspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(320px, min(38%,410px)); grid-template-areas:"preview controls" "options controls"; grid-template-rows:auto 1fr; align-items:start; gap:12px 16px; min-width:0; }
 .workspaceContent { min-height:0; min-width:0; }
 .loopCamera { box-sizing:border-box; height:100%; min-height:0; padding:10px; border:1px solid var(--r-border); border-radius:16px; background:var(--bg-panel); }
 .cameraEmbedded { height:100%; min-height:0; display:flex; flex-direction:column; gap:6px; padding:0; border:0; background:none; }
@@ -338,7 +338,7 @@
 .cameraEmbedded .perceptionPreviewMeta { flex:0 0 30px; min-height:30px; font-size:11px; line-height:15px; overflow:hidden; }
 .cameraEmbedded .perceptionPreviewMeta[hidden] { display:flex !important; visibility:hidden; }
 .cameraEmbedded .perceptionPreviewMeta > span:not(:last-child) { display:none; }
-.workspaceContent .loopCamera .cameraEmbedded .camera { flex:1 1 0; width:auto; height:auto; min-height:200px; max-height:none; aspect-ratio:auto; }
+.workspaceContent .loopCamera .cameraEmbedded .camera { flex:none; width:100%; height:clamp(200px, min(34dvh, 38cqw), 420px); min-height:0; max-height:none; aspect-ratio:auto; order:-1; }
 .cameraEmbedded .camera img { width:100%; height:100%; object-fit:contain; }
 .cameraEmbedded .camera > .empty { min-height:0; padding:12px; }
 .cameraEmbedded .sectorLegend { flex:0 0 auto; margin:0; }
@@ -386,7 +386,7 @@
 .messages .banner { margin:0 0 8px; padding:10px; }
 .manualFeedback { font-variant-numeric:tabular-nums; }
 .workspaceSecondary > details, .workspaceSecondary .details { scroll-margin-top:calc(var(--rider-header-height,80px) + 16px); }
-.workspaceSecondary { display:grid; gap:10px; margin-top:20px; min-width:0; padding-bottom:20px; }
+.workspaceSecondary { grid-area:options; display:grid; gap:8px; align-content:start; margin:0; min-width:0; }
 .workspaceDisclosure, .workspaceDetails, .workspaceSecondary > .perceptionModels { position:static; min-width:0; max-height:none; margin:0; padding:0; border:1px solid var(--r-border); border-radius:12px; background:var(--bg-panel); color:var(--text-primary); font-size:13px; overflow:visible; }
 .workspaceDisclosure > summary, .workspaceDetails > summary, .workspaceSecondary > .perceptionModels > summary { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; box-sizing:border-box; min-height:54px; padding:12px 16px; font-size:14px; font-weight:600; cursor:pointer; list-style:none; }
 .workspaceDisclosure > summary::-webkit-details-marker, .workspaceDetails > summary::-webkit-details-marker, .workspaceSecondary > .perceptionModels > summary::-webkit-details-marker { display:none; }
@@ -525,9 +525,16 @@
 @container rider (max-width: 680px) { .sampleReviewGrid { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 680px) { .sampleReviewGrid { grid-template-columns: minmax(0,1fr); } }
 
-/* Daily tuning grows with its content; the page owns vertical scrolling. */
+/* Fixed preview and primary controls, with independent option panels. */
 .drivingSurface, .pageFocused .drivingSurface { min-height:0; }
-.tuningRail { min-width:0; display:flex; flex-direction:column; scroll-margin-top:calc(var(--rider-header-height,80px) + 10px); border:1px solid var(--r-border); border-radius:16px; background:var(--bg-panel); }
+.tuningRail { grid-area:controls; min-width:0; display:flex; flex-direction:column; scroll-margin-top:calc(var(--rider-header-height,80px) + 10px); border:1px solid var(--r-border); border-radius:16px; background:var(--bg-panel); }
+.primaryControls { flex:none; padding:12px; min-width:0; }
+.primaryControls .commandDeck { display:block; }
+.primaryControls .commandDeck .panel { display:grid; align-items:start; gap:8px; }
+.primaryControls .commandDeck .loopStatus { order:0; height:auto; flex-wrap:wrap; white-space:normal; overflow:visible; }
+.primaryControls .commandDeck .loopActions { flex-wrap:wrap; }
+.primaryControls .commandDeck .loopToolbar { min-width:0; }
+.primaryControls .journeyOptions .field { flex:1 1 120px; min-width:0; }
 .tuningTabs { display:flex; flex-shrink:0; gap:8px; padding:10px; border-bottom:1px solid var(--r-border); }
 .tuningTabs .button { flex:1; }
 .tuningBody { flex:1 0 auto; min-width:0; padding:12px; }
@@ -542,28 +549,31 @@
 .tuningFooter .loopError { width:100%; margin:0; }
 .workspaceFrame:has(.drivingSurface[data-view="automatic"],.drivingSurface[data-view="journey"]) [data-testid="rider-arm"] { display:none; }
 @container rider (max-width:760px) {
- .driveWorkspace { grid-template-columns:minmax(0,1fr); min-height:0; }
+ .driveWorkspace { grid-template-columns:minmax(0,1fr); grid-template-areas:"preview" "controls" "options"; grid-template-rows:auto; min-height:0; }
  .workspaceContent .loopCamera .cameraEmbedded .camera { flex:none; height:clamp(200px,32dvh,320px); }
 }
 
 .drivingSurface, .pageFocused .drivingSurface { display:flex; flex-direction:column; }
 /* Status changes must never move the camera or the manual targets. */
-.workspaceContent { display:flex; flex-direction:column; gap:8px; }
-.workspaceContent > .loopCamera { flex:1; height:auto; min-height:0; }
+.workspaceContent { grid-area:preview; min-width:0; }
+.workspaceContent > .loopCamera { height:auto; min-height:0; }
+.cameraEmbedded { height:auto; }
+.cameraEmbedded > .panelHeader { order:-2; flex-shrink:0; }
+.cameraEmbedded > [data-vision-mode] { max-height:100px; overflow-y:auto; }
 .workspaceMessages { min-width:0; }
 .workspaceMessages:not(:has(.operatorMessages, .commandReason:not([hidden]))) { display:none; }
 .workspaceMessages > .operatorMessages { min-height:36px; height:auto; padding-top:0; }
 .tuningBody { overflow-anchor:none; }
-.tuningBody .manualPad { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px; margin-bottom:12px; }
-.tuningBody .pad { grid-column:1 / -1; grid-template-columns:repeat(3,64px); grid-template-rows:repeat(3,64px); gap:6px; margin:0; }
-.tuningBody .padMode { flex-direction:column; align-items:stretch; gap:4px; }
-.tuningBody .padMode > span { color:var(--ui-muted); }
-.tuningBody .manualReadout { align-self:end; min-width:0; }
-.tuningBody .manualReadout > output:first-child { min-height:36px; justify-content:flex-end; }
-.tuningBody .manualSafetyAction { grid-column:1 / -1; min-height:var(--r-button-small); }
-.tuningBody .pad .small { font-size:10px; }
-.tuningBody .padStop svg { width:25px; height:25px; }
-.tuningBody .padStop span { font-size:11px; }
+.primaryControls .manualPad { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px; }
+.primaryControls .pad { grid-column:1 / -1; grid-template-columns:repeat(3,64px); grid-template-rows:repeat(3,64px); gap:6px; margin:0; }
+.primaryControls .padMode { flex-direction:column; align-items:stretch; gap:4px; }
+.primaryControls .padMode > span { color:var(--ui-muted); }
+.primaryControls .manualReadout { align-self:end; min-width:0; }
+.primaryControls .manualReadout > output:first-child { min-height:36px; justify-content:flex-end; }
+.primaryControls .manualSafetyAction { grid-column:1 / -1; min-height:var(--r-button-small); }
+.primaryControls .pad .small { font-size:10px; }
+.primaryControls .padStop svg { width:25px; height:25px; }
+.primaryControls .padStop span { font-size:11px; }
 .tuningBody [data-testid="operator-status"] { margin-top:8px; }
 
 .pulseTrials { margin-top:16px; padding-top:12px; border-top:1px solid var(--r-border); }
@@ -585,3 +595,19 @@
 .recordingState { height:36px; line-height:18px; overflow:auto; }
 
 @container rider (min-width:721px) { .toolbar .recordingActions { flex-wrap:nowrap; width:auto; } }
+
+@media (min-height:740px) {
+  .page[data-section="control"] { display:flex; flex-direction:column; padding-bottom:12px; }
+  .page[data-section="control"] > .header, .page[data-section="control"] > .tabs { flex-shrink:0; }
+  .controlPanel { flex:1; min-height:0; }
+  @container rider (min-width:761px) {
+    .controlWorkspace, .drivingSurface { height:100%; }
+    .controlModeRow { flex-shrink:0; }
+    .driveWorkspace { flex:1; min-height:0; grid-template-rows:auto minmax(0,1fr); align-items:stretch; }
+    .workspaceSecondary, .tuningBody { min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+    .workspaceSecondary { padding:0 6px 6px 0; }
+    .workspaceSecondary > details, .workspaceSecondary .details { scroll-margin-top:8px; }
+    .tuningBody { flex:1 1 auto; }
+    .tuningRail { min-height:0; }
+  }
+}
