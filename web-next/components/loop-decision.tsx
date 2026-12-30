@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import * as hostVision from "@/lib/optional-modules/vision-stream";
 import { slowLeaseFactor, temporalView } from "../lib/behavior";
 import { NavigationTemporal } from "./navigation-temporal";
 import { frameAge } from "../lib/vision-frame";
@@ -6,6 +8,15 @@ import { decisionView, diagnosticImageCurrent } from "../lib/loop-controls";
 import { str, scalarText, formatNumber, formatTime, record, safetyOf, type JsonRecord, type RiderStatus } from "../lib/model";
 import type { Translator } from "../lib/i18n";
 import styles from "../rider.module.css";
+
+type VisionTaxonomy = {
+  categories: { category_id: string; labels: Partial<Record<string, string>> }[];
+  model_classes: Record<string, { class_id: number; raw_label: string; category_id: string }[]>;
+};
+const taxonomyApi = hostVision as typeof hostVision & {
+  getVisionTaxonomy?: () => Promise<VisionTaxonomy>;
+  visionModelClassName?: (taxonomy: VisionTaxonomy, model: string, classId: number, language: string) => string | undefined;
+};
 
 /** An unobserved executor stays unknown even when an older moving flag is true. */
 function executorMotionLabel(observed:boolean,moving:boolean):string {
@@ -81,7 +92,18 @@ return (t("decisionNoReply"));
   const replyReasonKey="vision.reason."+view.reason;
   const replyReason=t(replyReasonKey)===replyReasonKey?t("vision.reason.default"):t(replyReasonKey);
   const classId=typeof decision.dominant_class_id==="number"?decision.dominant_class_id:null;
-  const classKey="vision.class."+scalarText(classId),className=t(classKey)===classKey?t("visionClassOther",{id:scalarText(classId)}):t(classKey);
+  const modelId=str(decision.model_id)||str(record(policy?.perception).model_id);
+  const usesAde=classId!==null&&(!modelId||["segformer-b0-ade20k","yolo26n-sem-ade20k"].includes(modelId));
+  const [taxonomy,setTaxonomy]=useState<VisionTaxonomy>();
+  useEffect(()=>{
+    if(!usesAde)return;
+    let active=true;
+    void taxonomyApi.getVisionTaxonomy?.().then(value=>{if(active)setTaxonomy(value);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[usesAde]);
+  const classKey="vision.class."+scalarText(classId);
+  const className=(usesAde&&taxonomy&&classId!==null?taxonomyApi.visionModelClassName?.(taxonomy,"ade20k",classId,language):undefined)??
+    (t(classKey)===classKey?t("visionClassOther",{id:scalarText(classId)}):t(classKey));
   const geometry=decision.perception_engine==="depth_plane";
   const adaptive=decision.geometry==="ground_capsule";
   const moving=safety.moving===true;
