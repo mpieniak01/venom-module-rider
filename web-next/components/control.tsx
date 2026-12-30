@@ -6,7 +6,7 @@ import { CameraPipelineControls } from "./camera-pipeline";
 import { framePipelineCurrent } from "../lib/camera-pipeline";
 import { CorridorOverlay, type CorridorEditorProps } from "./corridor-overlay";
 import { manualFeedback } from "../lib/manual-feedback";
-import { frameAge } from "../lib/vision-frame";
+import { frameAge, visionSourceFrame } from "../lib/vision-frame";
 import { previewNotice } from "../lib/loop-controls";
 import { perceptionFrameCurrent } from "../lib/perception";
 /* eslint-disable @next/next/no-img-element -- Pi binary frames use revocable object URLs. */
@@ -264,8 +264,11 @@ function CameraSurface(context:CameraSurfaceContext){
   return <div className={styles.camera} data-testid="camera-surface">{candidate&&notice&&<output className={transitioning?styles.cameraPaused+" "+styles.cameraTransition:styles.cameraPaused} aria-live="polite" data-testid="vision-preview-paused">{t(notice!)}</output>}{candidate ? <><img ref={rawImage} data-capture-key={candidate.captureKey} src={candidate.url} alt={t("cameraAlt")} onLoad={event=>{const {naturalWidth,naturalHeight}=event.currentTarget;setImageSize(previous=>previous[0]===naturalWidth&&previous[1]===naturalHeight?previous:[naturalWidth,naturalHeight]);client.markCameraDecoded(event.currentTarget.currentSrc,true);if(candidate&&event.currentTarget.currentSrc===candidate.url)setDisplayed(candidate);}} onError={event=>{client.markCameraDecoded(event.currentTarget.currentSrc,false);setDisplayed(null);}} />{(selected==="venom"||imageReference.editing)&&<ImageReferenceOverlay reference={imageReference} size={imageSize} t={t} geometry={visible?.analysis?.overlay_geometry}/>}
 {(selected==="raw"||selected==="proc") && !editor && !imageReference.editing && <VisionOverlay key={selected} initialEnabled={context.visionEnabled} onEnabledChange={context.setVisionEnabled} generation={context.visionGeneration}
   source="rider"
+  deviceId={client.status?.connection.mode === "device" ? client.status.connection.device_id ?? undefined : undefined}
+  transportEpoch={visible?.pipelineIdentity}
   active={client.cameraStream===selected && !!visible && !visible.stale && !notice}
   getFrame={() => rawImage.current?.currentSrc === visible?.url ? rawImage.current : null}
+  getSourceFrame={() => rawImage.current?.currentSrc === visible?.url && visible && framePipelineCurrent(visible, client.pipeline.status) ? visionSourceFrame(visible.cameraSource) : undefined}
 />}
 {editor&&<CorridorOverlay editor={editor} size={imageSize} t={t}/>}</> : <Empty><Camera size={32} />{t(emptyPreviewKey(context))}{onObservation&&<><p className={styles.hint}>{t("loopPreviewHelp")}</p><Button tone="primary" disabled={observationDisabled} onClick={onObservation}>{t("loopPreparePreview")}</Button></>}</Empty>}</div>;
 }
