@@ -123,7 +123,7 @@ class RiderService:
         self.samples: Any = None
         self.media_hub: Any = None
         self.pipeline_unavailable_until = 0.0
-        self.pipeline_unsupported_observation = None
+        self.pipeline_unsupported_observation: tuple[float, float, bool] | None = None
         self.refresh_task: asyncio.Task | None = None
         self.transport_cleanup: set[asyncio.Task] = set()
 
