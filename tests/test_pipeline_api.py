@@ -32,6 +32,7 @@ class PiFixture:
             "contract_version": 1,
             "ok": True,
             "revision": 3,
+            "power_revision": 3,
             "profile": PROFILE.copy(),
             "active_profile": PROFILE.copy(),
             "state": "active",
@@ -71,6 +72,12 @@ class PiFixture:
                         409,
                         {"current_revision": self.pipeline["revision"]},
                     )
+                if (
+                    body.get("expected_power_revision", self.pipeline["power_revision"])
+                    != self.pipeline["power_revision"]
+                ):
+                    raise RiderError("camera_pipeline_power_revision_conflict", 409)
+                self.pipeline["power_revision"] += 1
                 if body["action"] == "configure":
                     self.pipeline["profile"] = body["profile"]
                     self.pipeline["revision"] += 1
@@ -79,6 +86,10 @@ class PiFixture:
                     )
                 elif body["action"] == "stop":
                     self.pipeline.update(state="stopped", active_profile=None)
+                elif body["action"] == "start":
+                    self.pipeline.update(
+                        state="waiting_frame", active_profile=PROFILE.copy()
+                    )
                 self.pipeline["operation_id"] = body["request_id"]
             if self.pipeline["state"] in {"active", "waiting_frame"}:
                 self.latest = self.latest or native(1)
@@ -329,6 +340,79 @@ def test_reference_is_exact_and_expiry_epoch_hash_errors_never_infer(monkeypatch
         assert pi.snapshot_requests == 0
         denied = client.post(endpoint, json=descriptor(current))
         assert denied.status_code == 403
+
+
+def test_camera_power_is_passive_and_confirmed_on_pi(monkeypatch):
+    app, service, pi = fixture(monkeypatch)
+    with TestClient(app) as client:
+        route = "/api/v1/rider/camera/power"
+        calls = len(pi.calls)
+        client.get(route).raise_for_status()
+        assert len(pi.calls) == calls
+        data = client.get(route, params={"refresh": True}).json()
+        assert data["enabled"] is True and data["controllable"] is True
+        assert data["revision"] == 3
+        calls = len(pi.calls)
+        assert client.get(route).json()["enabled"] is True
+        assert len(pi.calls) == calls
+        request = {"enabled": False, "session": service.session, "revision": 3}
+        stale = client.post(route, json={**request, "session": "stale"})
+        assert stale.status_code == 409
+        assert client.post(route, json={**request, "revision": 2}).status_code == 409
+        result = client.post(route, json=request)
+        assert result.status_code == 200, result.text
+        assert result.json()["enabled"] is False
+        assert result.json()["streaming"] is False
+        assert result.json()["reason"] == "powered_off"
+        mutations = [call for call in pi.calls if call[0] == "POST"]
+        assert len(mutations) == 1
+        assert mutations[0][1] == "/api/resource/camera/pipeline"
+        assert mutations[0][2]["action"] == "stop"
+        calls = len(pi.calls)
+        assert client.get(route).json()["enabled"] is False
+        assert len(pi.calls) == calls
+        restarted = client.post(
+            route,
+            json={**request, "enabled": True, "revision": result.json()["revision"]},
+        )
+        assert restarted.status_code == 200 and restarted.json()["enabled"] is True
+        assert restarted.json()["revision"] > result.json()["revision"]
+        calls = len([call for call in pi.calls if call[0] == "POST"])
+        assert client.post(route, json=request).status_code == 409
+        assert len([call for call in pi.calls if call[0] == "POST"]) == calls
+
+        async def offline(path, **kwargs):
+            raise RiderError("pi_unreachable", 503)
+
+        monkeypatch.setattr(pi, "json", offline)
+        assert client.get(route, params={"refresh": True}).status_code == 503
+        state = client.get(route).json()
+        assert state["available"] is None and state["enabled"] is None
+        assert state["controllable"] is False and state["reason"] == "unreachable"
+
+
+def test_camera_power_classifies_observed_states(monkeypatch):
+    app, service, pi = fixture(monkeypatch)
+    with TestClient(app) as client:
+        route = "/api/v1/rider/camera/power"
+        pi.supported = False
+        assert (
+            client.get(route, params={"refresh": True}).json()["reason"]
+            == "unsupported"
+        )
+        service.pipeline_unavailable_until = 0
+        calls = len(pi.calls)
+        assert client.get(route).json()["reason"] == "unsupported"
+        assert len(pi.calls) == calls
+        pi.supported = True
+        pi.pipeline["state"] = "failed"
+        failed = client.get(route, params={"refresh": True}).json()
+        assert failed["reason"] == "error"
+        assert failed["enabled"] is None and not failed["controllable"]
+        pi.pipeline["state"] = "stopped"
+        pi.pipeline.pop("power_revision")
+        legacy = client.get(route, params={"refresh": True}).json()
+        assert legacy["enabled"] is False and not legacy["controllable"]
 
 
 def test_profile_proxy_preserves_pi_authority_and_old_device_capability(monkeypatch):
