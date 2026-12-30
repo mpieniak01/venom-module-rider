@@ -43,6 +43,9 @@ class PipelineAction(StreamModel):
         str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]{1,128}$")
     ]
     expected_revision: Annotated[StrictInt, Field(ge=1)]
+    expected_power_revision: Annotated[StrictInt, Field(ge=1, le=2**53 - 1)] | None = (
+        None
+    )
     action: Literal["configure", "start", "stop"]
     profile: PipelineProfile | None = None
 

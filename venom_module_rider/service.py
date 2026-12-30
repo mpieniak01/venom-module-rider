@@ -123,6 +123,7 @@ class RiderService:
         self.samples: Any = None
         self.media_hub: Any = None
         self.pipeline_unavailable_until = 0.0
+        self.pipeline_unsupported_observation = None
         self.refresh_task: asyncio.Task | None = None
         self.transport_cleanup: set[asyncio.Task] = set()
 
@@ -404,6 +405,7 @@ class RiderService:
         self.inflight.clear()
         self.cache.clear()
         self.pipeline_unavailable_until = 0.0
+        self.pipeline_unsupported_observation = None
         return await self.status("navigation")
 
     async def _refresh_connection(self, session):
@@ -635,8 +637,12 @@ class RiderService:
             # A missing capability is not a per-frame polling task. Explicit
             # operator refresh bypasses this short compatibility memo.
             self.pipeline_unavailable_until = time.monotonic() + 5.0
+            self.pipeline_unsupported_observation = self.read_observations.get(
+                CAMERA_PIPELINE_PATH
+            )
             return self.unsupported_pipeline()
         self.pipeline_unavailable_until = 0.0
+        self.pipeline_unsupported_observation = None
         status = response["data"]
         if (
             status.get("contract_id") != "rider.camera_pipeline"
@@ -766,6 +772,7 @@ class RiderService:
         self.cache.clear()
         self.connection_observation = (time.monotonic(), time.time(), "offline")
         self.pipeline_unavailable_until = 0.0
+        self.pipeline_unsupported_observation = None
         for task in (self.commands - self.stops) | self.operations:
             if task is not owner:
                 task.cancel()
@@ -852,6 +859,7 @@ class RiderService:
         self.read_observations.clear()
         self.connection_observation = None
         self.pipeline_unavailable_until = 0.0
+        self.pipeline_unsupported_observation = None
         self.selection_warning = warning
         return self.config()
 

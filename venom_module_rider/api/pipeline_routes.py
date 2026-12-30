@@ -71,7 +71,7 @@ async def pipeline_action(request: Request):
 class CameraPowerRequest(StreamModel):
     enabled: StrictBool
     session: Annotated[str, Field(min_length=1, max_length=160)]
-    revision: Annotated[StrictInt, Field(ge=1)]
+    revision: Annotated[StrictInt, Field(ge=1, le=2**53 - 1)]
 
 
 def camera_power_state(domain, *, unsupported=False):
@@ -90,10 +90,13 @@ def camera_power_state(domain, *, unsupported=False):
         return {**result, "available": False, "reason": "unavailable"}
     if domain.switching or domain.native_admission_mutating:
         return {**result, "reason": "transition"}
-    if unsupported or time.monotonic() < domain.pipeline_unavailable_until:
-        return {**result, "available": True, "reason": "unsupported"}
     cached = domain.cache.get(CAMERA_PIPELINE_PATH)
     observation = domain.read_observations.get(CAMERA_PIPELINE_PATH)
+    if unsupported or (
+        observation is not None
+        and observation is domain.pipeline_unsupported_observation
+    ):
+        return {**result, "available": True, "reason": "unsupported"}
     if observation and (cached is None or observation[0] > cached[0]):
         return {
             **result,
@@ -120,8 +123,8 @@ def camera_power_state(domain, *, unsupported=False):
         if state == "stopped"
         else None
     )
-    revision = status.get("revision")
-    revision = revision if type(revision) is int and revision >= 1 else None
+    revision = status.get("power_revision")
+    revision = revision if type(revision) is int and 1 <= revision < 2**53 else None
     anchor = age_anchor(
         status,
         response.get("_rider_request_started_mono"),
@@ -142,6 +145,8 @@ def camera_power_state(domain, *, unsupported=False):
         if state == "waiting_frame"
         else "frame_expired"
         if enabled is True
+        else "error"
+        if state == "failed"
         else state
         if state in {"starting", "stopping", "error"}
         else "unknown"
@@ -152,7 +157,10 @@ def camera_power_state(domain, *, unsupported=False):
         "enabled": enabled,
         "streaming": streaming,
         "reason": reason,
-        "controllable": enabled is not None and revision is not None,
+        "controllable": enabled is not None
+        and revision is not None
+        and type(status.get("revision")) is int
+        and status["revision"] >= 1,
         "revision": revision,
         "frame_age_seconds": age,
     }
@@ -178,11 +186,11 @@ async def set_camera_power(request: Request, body: CameraPowerRequest):
     status = await domain.pipeline(force=True)
     if not status.get("supported"):
         raise RiderError("camera_pipeline_unsupported", 503)
-    if status.get("revision") != body.revision:
+    if status.get("power_revision") != body.revision:
         raise RiderError(
-            "camera_pipeline_revision_conflict",
+            "camera_pipeline_power_revision_conflict",
             409,
-            {"current_revision": status.get("revision")},
+            {"current_revision": status.get("power_revision")},
         )
     current = camera_power_state(domain)
     if not current["controllable"]:
@@ -191,7 +199,8 @@ async def set_camera_power(request: Request, body: CameraPowerRequest):
         action = PipelineAction(
             contract_version=1,
             request_id=uuid.uuid4().hex,
-            expected_revision=body.revision,
+            expected_revision=status["revision"],
+            expected_power_revision=body.revision,
             action="start" if body.enabled else "stop",
         )
         await domain.configure_pipeline(
