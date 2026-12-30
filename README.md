@@ -10,6 +10,10 @@ Established robot dimensions and camera reference: [ROBOT_GEOMETRY_PL.md](docs/R
 
 Use the Vision button on the live preview to enable object detection. In Venom mode, the raw preview supplies sampled frames to Vision on the host. In local mode, the processed (proc) preview shows Pi annotations and the shared Vision transport suppresses duplicate host inference when local ownership is confirmed. The separate venom preview retains Rider-Pi's existing host model. Vision opens no extra camera connection and sends no drive commands. Sampling is off by default and unavailable on stale frames or during editing.
 
+### Shared camera control
+
+Vision and Smart Life use `GET /api/v1/rider/camera/power` to read cached availability, pipeline state, freshness and the current device session/revision. An explicit `?refresh=true` refreshes the selected Pi's pipeline state. `POST /api/v1/rider/camera/power` accepts `enabled`, `session` and `revision`; it checks the observed revision and requests start or stop through the native camera-pipeline contract. The Pi remains authoritative for ownership, transitions and confirmed resource state. The endpoint does not arm or start the drive. Older Pi versions without the contract report unsupported status.
+
 ## R1
 
 - Manual arrows: click for a pulse, hold for continuous intent, release for braking. The pad STOP cancels the current motion or sequence; Escape provides the same global STOP. Explicit gestures obtain Pi authority without a separate ARM button. Recording controls occupy the main toolbar.

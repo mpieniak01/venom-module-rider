@@ -5,16 +5,25 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from typing import Literal
+import time
+import uuid
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
-from pydantic import ValidationError
+from pydantic import Field, StrictBool, StrictInt, ValidationError
 
+from ..age_anchor import age_anchor
 from ..errors import RiderError
 from ..preview_metadata import analysis_header
 from ..sample_sources import native_ticket
-from ..stream_contract import PipelineAction, SourceReference, source_headers
+from ..service import CAMERA_PIPELINE_PATH
+from ..stream_contract import (
+    PipelineAction,
+    SourceReference,
+    StreamModel,
+    source_headers,
+)
 from ..stream_contract import PipelineProfile as PipelineProfile
 from ..stream_hub import MAX_FRAME_AGE_MS
 from .routing import RiderRoute
@@ -57,6 +66,142 @@ async def pipeline_action(request: Request):
     return await request.app.state.rider.configure_pipeline(
         body.model_dump(exclude_none=True), request.headers.get("X-Rider-Session")
     )
+
+
+class CameraPowerRequest(StreamModel):
+    enabled: StrictBool
+    session: Annotated[str, Field(min_length=1, max_length=160)]
+    revision: Annotated[StrictInt, Field(ge=1)]
+
+
+def camera_power_state(domain, *, unsupported=False):
+    """Report the last observed Pi pipeline state without contacting the device."""
+    result = {
+        "available": None,
+        "enabled": None,
+        "streaming": False,
+        "reason": "unknown",
+        "controllable": False,
+        "session": domain.session,
+        "revision": None,
+        "frame_age_seconds": None,
+    }
+    if domain.device is None:
+        return {**result, "available": False, "reason": "unavailable"}
+    if domain.switching or domain.native_admission_mutating:
+        return {**result, "reason": "transition"}
+    if unsupported or time.monotonic() < domain.pipeline_unavailable_until:
+        return {**result, "available": True, "reason": "unsupported"}
+    cached = domain.cache.get(CAMERA_PIPELINE_PATH)
+    observation = domain.read_observations.get(CAMERA_PIPELINE_PATH)
+    if observation and (cached is None or observation[0] > cached[0]):
+        return {
+            **result,
+            "available": True if observation[2] else None,
+            "reason": "unknown" if observation[2] else "unreachable",
+        }
+    if cached is None:
+        return result
+    observed_at, response = cached
+    now = time.monotonic()
+    if now - observed_at > 60:
+        return {**result, "reason": "stale"}
+    status = response["data"]
+    if (
+        status.get("contract_id") != "rider.camera_pipeline"
+        or status.get("contract_version") != 1
+    ):
+        return {**result, "available": True, "reason": "unsupported"}
+    state = status.get("state")
+    enabled = (
+        True
+        if state in {"active", "waiting_frame"}
+        else False
+        if state == "stopped"
+        else None
+    )
+    revision = status.get("revision")
+    revision = revision if type(revision) is int and revision >= 1 else None
+    anchor = age_anchor(
+        status,
+        response.get("_rider_request_started_mono"),
+        response.get("_rider_response_received_mono"),
+    )
+    age = (
+        max(0.0, anchor.frame_age_ms / 1000 + now - anchor.request_started_mono)
+        if anchor is not None
+        else None
+    )
+    streaming = state == "active" and age is not None and age * 1000 < MAX_FRAME_AGE_MS
+    reason = (
+        "live"
+        if streaming
+        else "powered_off"
+        if enabled is False
+        else "starting"
+        if state == "waiting_frame"
+        else "frame_expired"
+        if enabled is True
+        else state
+        if state in {"starting", "stopping", "error"}
+        else "unknown"
+    )
+    return {
+        **result,
+        "available": True,
+        "enabled": enabled,
+        "streaming": streaming,
+        "reason": reason,
+        "controllable": enabled is not None and revision is not None,
+        "revision": revision,
+        "frame_age_seconds": age,
+    }
+
+
+@router.get("/camera/power")
+async def camera_power(request: Request, refresh: bool = False):
+    domain = request.app.state.rider
+    unsupported = False
+    if refresh and domain.device is not None:
+        status = await domain.pipeline(force=True)
+        unsupported = not status.get("supported")
+    return camera_power_state(domain, unsupported=unsupported)
+
+
+@router.post("/camera/power")
+async def set_camera_power(request: Request, body: CameraPowerRequest):
+    domain = request.app.state.rider
+    domain.check_session(body.session)
+    header = request.headers.get("X-Rider-Session")
+    if header is not None:
+        domain.check_session(header)
+    status = await domain.pipeline(force=True)
+    if not status.get("supported"):
+        raise RiderError("camera_pipeline_unsupported", 503)
+    if status.get("revision") != body.revision:
+        raise RiderError(
+            "camera_pipeline_revision_conflict",
+            409,
+            {"current_revision": status.get("revision")},
+        )
+    current = camera_power_state(domain)
+    if not current["controllable"]:
+        raise RiderError("camera_pipeline_busy", 409)
+    if current["enabled"] is not body.enabled:
+        action = PipelineAction(
+            contract_version=1,
+            request_id=uuid.uuid4().hex,
+            expected_revision=body.revision,
+            action="start" if body.enabled else "stop",
+        )
+        await domain.configure_pipeline(
+            action.model_dump(exclude_none=True), body.session
+        )
+        # The response reports observed state, including unfinished teardown.
+        domain.check_session(body.session)
+        await domain.pipeline(force=True)
+    domain.check_session(body.session)
+    return camera_power_state(domain)
 
 
 async def native_pipeline(domain, *, device=None, source=None, preparing=False):

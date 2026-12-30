@@ -331,6 +331,46 @@ def test_reference_is_exact_and_expiry_epoch_hash_errors_never_infer(monkeypatch
         assert denied.status_code == 403
 
 
+def test_camera_power_is_passive_and_confirmed_on_pi(monkeypatch):
+    app, service, pi = fixture(monkeypatch)
+    with TestClient(app) as client:
+        route = "/api/v1/rider/camera/power"
+        calls = len(pi.calls)
+        client.get(route).raise_for_status()
+        assert len(pi.calls) == calls
+        data = client.get(route, params={"refresh": True}).json()
+        assert data["enabled"] is True and data["controllable"] is True
+        assert data["revision"] == 3
+        calls = len(pi.calls)
+        assert client.get(route).json()["enabled"] is True
+        assert len(pi.calls) == calls
+        request = {"enabled": False, "session": service.session, "revision": 3}
+        stale = client.post(route, json={**request, "session": "stale"})
+        assert stale.status_code == 409
+        assert client.post(route, json={**request, "revision": 2}).status_code == 409
+        result = client.post(route, json=request)
+        assert result.status_code == 200, result.text
+        assert result.json()["enabled"] is False
+        assert result.json()["streaming"] is False
+        assert result.json()["reason"] == "powered_off"
+        mutations = [call for call in pi.calls if call[0] == "POST"]
+        assert len(mutations) == 1
+        assert mutations[0][1] == "/api/resource/camera/pipeline"
+        assert mutations[0][2]["action"] == "stop"
+        calls = len(pi.calls)
+        assert client.get(route).json()["enabled"] is False
+        assert len(pi.calls) == calls
+
+        async def offline(path, **kwargs):
+            raise RiderError("pi_unreachable", 503)
+
+        monkeypatch.setattr(pi, "json", offline)
+        assert client.get(route, params={"refresh": True}).status_code == 503
+        state = client.get(route).json()
+        assert state["available"] is None and state["enabled"] is None
+        assert state["controllable"] is False and state["reason"] == "unreachable"
+
+
 def test_profile_proxy_preserves_pi_authority_and_old_device_capability(monkeypatch):
     app, service, pi = fixture(monkeypatch)
     with TestClient(app) as client:
