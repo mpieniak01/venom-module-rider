@@ -121,7 +121,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: mpieniak01/Venom
-          ref: 0cc681995ab5ef022e279b6efbc38a68039c371d
+          # Backend stays on its established host/toolchain compatibility baseline.
+          ref: c30939119e6ed8b8016f17b7868edc02c208d6ac
           path: host
           persist-credentials: false
       - uses: actions/checkout@v5
