@@ -1,4 +1,5 @@
 "use client";
+import { analogAvailable } from "./navigation";
 import { motionMissionBlock, type ReconRequest } from "./journey";
 import { createBrowserUuid } from "@/lib/optional-modules/transport";
 import {retainSystem} from "./system-history";
@@ -133,9 +134,13 @@ export function useRider(section: Section) {
   const hasFreshControl = useCallback(() => freshControl(statusRef.current, clockRef.current, Date.now(), freshnessCadence(sectionRef.current)), []);
   const canNavigate = useCallback(() => (motionBlocked.current === 0 || motionBlocked.current === journeyPreparing.current && manualInterventionAvailable(statusRef.current, panelId)) && navigationAvailable(statusRef.current, panelId), [panelId]);
   const movementReady = useCallback(() => canNavigate() && safetyOf(statusRef.current).owner === "manual", [canNavigate]);
+  const canStick = useCallback(() => !pendingJourney.current && !pendingResume.current &&
+    !pendingAtomic.current && movementReady() && hasFreshControl() &&
+    analogAvailable(statusRef.current, panelId), [movementReady, hasFreshControl, panelId]);
   const [hold] = useState(() => new HoldController({
     timing: () => readHoldTiming(settingsOf(statusRef.current).control_modes),
     canMove: canNavigate,
+    canStick,
     cancelPending: () => cancelPendingRef.current(),
     prepare: (current: () => boolean) => {
       if (manualInterventionSupported(statusRef.current)) return;
@@ -904,6 +909,6 @@ export function useRider(section: Section) {
   // ARM always refreshes the fast control endpoint before making its envelope.
   // The latency of a diagnostics view must not prevent that refresh request.
   const canArm = canRequestArm(status);
-  return { startFigure, keepFigure, currentManualSettings, startPulseTrial, pipeline, config, status, loading, notice, setNotice, busy, activeDirection, manualMode, manualTurnMode, manualRequest, panelId, canContinuous: continuousAvailable(status, panelId) && canNavigate(), controlFresh: hasFreshControl(), canMutate: isConnected(), canArm, canNavigate: canNavigate(), canMove: movementReady(), canSetHeight: motionBlocked.current === 0 && heightAvailable(status,panelId), canSetBalance: motionBlocked.current === 0 && balanceAvailable(status,panelId), poll, refresh, refreshing, command, stopManual, startNavigationTrial, startNavigationJourney, currentSession, currentMotionEpoch, currentGeneration, currentCamera, setPerceptionPolicy, invalidatePerceptionPreview, perceptionSelection, mutate: runMutation, takeManual, selectDevice, hold, camera, cameraStream, setCameraStream, cameraTransition, setCameraTransition, markCameraDecoded, runtimeFrame, showRuntimeFrame, setShowRuntimeFrame, mediaError };
+  return { startFigure, keepFigure, currentManualSettings, startPulseTrial, pipeline, config, status, loading, notice, setNotice, busy, activeDirection, manualMode, manualTurnMode, manualRequest, panelId, canContinuous: continuousAvailable(status, panelId) && canNavigate(), controlFresh: hasFreshControl(), canMutate: isConnected(), canArm, canNavigate: canNavigate(), canMove: movementReady(), canStick: canStick(), canSetHeight: motionBlocked.current === 0 && heightAvailable(status,panelId), canSetBalance: motionBlocked.current === 0 && balanceAvailable(status,panelId), poll, refresh, refreshing, command, stopManual, startNavigationTrial, startNavigationJourney, currentSession, currentMotionEpoch, currentGeneration, currentCamera, setPerceptionPolicy, invalidatePerceptionPreview, perceptionSelection, mutate: runMutation, takeManual, selectDevice, hold, camera, cameraStream, setCameraStream, cameraTransition, setCameraTransition, markCameraDecoded, runtimeFrame, showRuntimeFrame, setShowRuntimeFrame, mediaError };
 }
 export type RiderClient = ReturnType<typeof useRider>;

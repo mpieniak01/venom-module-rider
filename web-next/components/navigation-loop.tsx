@@ -389,12 +389,12 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
 
   /** Render the ModelPane section using this render's captured state. */
   function renderModelPane(){
-    return (<div hidden={operatorDraft.pane!=="model"} data-testid="operator-model-pane"><PerceptionModelsPanel beforeApply={()=>operatorApply.apply(false,true)} embedded client={client} t={t} language={language} policy={policy} goals={goals} locked={!!operation||loading} onApplied={applyPolicy} onRefresh={refreshPerception}/><ModelTuning editor={{draft:draft??policy,onChange:setDraft}} key={"tuning-"+session} client={client} t={t} policy={policy} goals={goals} locked={!!operation||loading} onApplied={applyPolicy} onRefresh={refreshPerception} onPendingChange={setProfileBusy}/><NavigationProfiles editor={{draft:draft??policy,onChange:setDraft}} key={session} client={client} t={t} policy={policy} goals={goals} locked={!!operation||loading} onApplied={applyPolicy} onRefresh={refreshPerception} onPendingChange={setProfileBusy}/></div>);
+    return (<div hidden={operatorDraft.pane!=="model"} role="tabpanel" id="rider-pane-model" aria-labelledby="rider-tab-model" data-testid="operator-model-pane"><PerceptionModelsPanel beforeApply={()=>operatorApply.apply(false,true)} embedded client={client} t={t} language={language} policy={policy} goals={goals} locked={!!operation||loading} onApplied={applyPolicy} onRefresh={refreshPerception}/><ModelTuning editor={{draft:draft??policy,onChange:setDraft}} key={"tuning-"+session} client={client} t={t} policy={policy} goals={goals} locked={!!operation||loading} onApplied={applyPolicy} onRefresh={refreshPerception} onPendingChange={setProfileBusy}/><NavigationProfiles editor={{draft:draft??policy,onChange:setDraft}} key={session} client={client} t={t} policy={policy} goals={goals} locked={!!operation||loading} onApplied={applyPolicy} onRefresh={refreshPerception} onPendingChange={setProfileBusy}/></div>);
   }
 
   /** Render the MotionPane section using this render's captured state. */
   function renderMotionPane(){
-    return (<div hidden={operatorDraft.pane!=="motion"} data-testid="operator-motion-pane">
+    return (<div hidden={operatorDraft.pane!=="motion"} role="tabpanel" id="rider-pane-motion" aria-labelledby="rider-tab-motion" data-testid="operator-motion-pane">
             {view==="manual"&&<FiguresPanel client={client} t={t}/>}
             {view==="manual"&&studyRecording&&<PulseTrialsPanel client={client} t={t} recording={studyRecording}/>}
             {view!=="manual"&&draft&&<div data-testid="automatic-motion-settings">        <div className={styles.grid}>
@@ -456,7 +456,11 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
   const workspace=useOperatorTuning();
   const {state:operatorDraft,setState:setOperatorDraft}=workspace;
   const view=operatorDraft.view;
-  const setView=(view:typeof operatorDraft.view)=>setOperatorDraft(previous=>({...previous,view}));
+  const setView = (next: typeof view) => {
+    if (view === next) return;
+    if (view === "manual") client.hold.release();
+    setOperatorDraft(previous => ({ ...previous, view: next }));
+  };
   const policy=operatorDraft.base;
   const setPolicy=useCallback((base:JsonRecord|null)=>setOperatorDraft(previous=>({...previous,base})),[setOperatorDraft]);
   const [profileSnapshot,setProfileSnapshot]=useState<{policy:JsonRecord|null;session:string}>({policy:null,session:""});
@@ -925,7 +929,22 @@ return (calibrationFrameBlock(client.camera,client.cameraStream,loopState,policy
             {renderJourneyCommands()}
           </div>
         </div>
-        <div className={styles.tuningTabs} role="tablist" aria-label={t("operator.tuning")}>{(["motion","model"] as const).map(pane=><Button key={pane} role="tab" aria-selected={operatorDraft.pane===pane} data-testid={"tuning-tab-"+pane} tone={operatorDraft.pane===pane?"primary":undefined} onClick={()=>setOperatorDraft(previous=>({...previous,pane}))}>{t("operator."+pane)}</Button>)}</div>
+        <div className={styles.tuningTabs} role="tablist" aria-label={t("operator.tuning")}
+          onKeyDown={event => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const tabs = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+            const toFirst = event.key === "Home" || (event.key !== "End" && operatorDraft.pane === "model");
+            const selected = tabs[toFirst ? 0 : 1];
+            selected.focus();
+            selected.click();
+          }}>
+          {(["motion","model"] as const).map(pane => <Button key={pane} role="tab"
+            id={"rider-tab-"+pane} aria-controls={"rider-pane-"+pane}
+            tabIndex={operatorDraft.pane === pane ? 0 : -1} aria-selected={operatorDraft.pane === pane}
+            data-testid={"tuning-tab-"+pane} tone={operatorDraft.pane === pane ? "primary" : undefined}
+            onClick={() => setOperatorDraft(previous => ({...previous, pane}))}>{t("operator."+pane)}</Button>)}
+        </div>
         <div className={styles.tuningBody}>
           {renderMotionPane()}
           {renderModelPane()}

@@ -54,6 +54,7 @@ async page => {
   });
   try {
     await page.goto(base+"/rider");
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();
     await page.getByTestId("workspace-manual").click();
     const ids=["rider-forward","rider-left","rider-pad-stop","rider-right","rider-backward","rider-spin-left","rider-spin-right"];
     const bounds=async()=>Promise.all(ids.map(id=>page.getByTestId(id).boundingBox()));

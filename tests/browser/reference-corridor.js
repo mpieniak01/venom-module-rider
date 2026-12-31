@@ -24,6 +24,7 @@ async page=>{
   return json({});
  });
  await page.goto(base+"/rider");
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();
  await page.getByTestId("workspace-automatic").click();
  const section=page.locator("details").filter({has:page.getByTestId("ground-geometry-settings")});
  await section.locator(":scope > summary").click();

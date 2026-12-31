@@ -1,8 +1,10 @@
 import type { Direction } from "./model";
 
 export type HoldTiming = { click_threshold_ms: number; hold_renewal_ms: number; hold_timeout_ms: number; request_ttl_ms: number; supported: string[] };
-export type MovementIntent = { direction: Direction; mode: "pulse" | "hold" | "release"; turn_mode?: "in_place" };
-type Press = { direction: Direction; pointerId: number; started: number; held: boolean; token: number; latched?: boolean; turn_mode?: "in_place" };
+type Analog = { vx:number; yaw:number };
+const stickPointer = -4;
+export type MovementIntent = { analog?: Analog; direction: Direction; mode: "pulse" | "hold" | "release"; turn_mode?: "in_place" };
+type Press = { analog?: Analog; direction: Direction; pointerId: number; started: number; held: boolean; token: number; latched?: boolean; turn_mode?: "in_place" };
 export function readHoldTiming(value: unknown): HoldTiming | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
@@ -21,10 +23,12 @@ export class HoldController {
   private inFlight: Promise<void> = Promise.resolve();
   private preparation: {token:number;started:number;ready:boolean;submitted:boolean;failed:boolean;promise:Promise<void>} | null = null;
   private sending = false;
+  private stickDown = false;
   private sendingMode: MovementIntent["mode"] | null = null;
   constructor(private readonly options: {
     timing: () => HoldTiming | null;
     canMove: () => boolean;
+    canStick?: () => boolean;
     prepare?: (current: () => boolean) => Promise<void> | void;
     send: (intent: MovementIntent, current: () => boolean) => Promise<void>;
     onActive: (direction: Direction | null) => void;
@@ -47,6 +51,37 @@ export class HoldController {
     this.options.onMode?.("hold");
     this.prepare(token);
     this.timer = setTimeout(() => this.beginHold(token), timing.click_threshold_ms);
+  }
+  /** Keep only the most recent axes. A cancelled gesture stays retired until neutral. */
+  stick(yaw:number, vx:number) {
+    if (yaw === 0 && vx === 0) {
+      this.stickDown = false;
+      this.release(stickPointer);
+      return;
+    }
+    const starting = !this.stickDown;
+    this.stickDown = true;
+    if (!this.options.canStick?.() || !this.options.timing() ||
+        ![yaw, vx].every(axis => Number.isFinite(axis) && Math.abs(axis) <= 1)) {
+      this.release(stickPointer);
+      return;
+    }
+    const direction = vx === 0 ? (yaw > 0 ? "right" : "left") : (vx > 0 ? "forward" : "backward");
+    const turn_mode = vx === 0 ? "in_place" : undefined;
+    if (!starting) {
+      if (this.press?.pointerId !== stickPointer) return;
+      Object.assign(this.press, {direction, turn_mode, analog:{vx,yaw}});
+    } else {
+      if (this.press || this.sending) return;
+      this.press = { direction, turn_mode, analog:{vx,yaw}, pointerId:stickPointer,
+        started:this.now(), held:true, token:++this.token };
+      this.options.onMode?.("hold");
+      this.prepare(this.token);
+      void this.renew(this.token);
+    }
+    if (this.press?.pointerId !== stickPointer) return;
+    this.options.onActive(direction);
+    this.options.onTurnMode?.(turn_mode ?? null);
   }
   /** Toggle a continuous gesture, treating in-place and legacy turns separately. */
   toggle(direction: Direction, turnMode?: "in_place") {
@@ -129,10 +164,11 @@ export class HoldController {
   private async renew(token: number) {
     const press = this.press;
     const timing = this.options.timing();
-    if (!press || press.token !== token || !timing || !this.options.canMove()) { this.release(); return; }
+    const allowed = () => press?.analog ? this.options.canStick?.() === true : this.options.canMove();
+    if (!press || press.token !== token || !timing || !allowed()) { this.release(); return; }
     // The producer watchdog applies if a request stalls; do not enqueue renewals.
     const started = this.now();
-    await this.dispatch(this.intent(press, "hold"), () => this.press?.token === token && this.options.canMove());
+    await this.dispatch(this.intent(press, "hold"), () => this.press?.token === token && allowed());
     if (this.press?.token !== token) return;
     const elapsed = this.now() - started;
     if (elapsed >= timing.hold_timeout_ms) {
@@ -144,7 +180,7 @@ export class HoldController {
   }
   /** Carry the selected maneuver into every pulse, renewal and release. */
   private intent(press: Press, mode: MovementIntent["mode"]): MovementIntent {
-    return {direction:press.direction,mode,...(press.turn_mode ? {turn_mode:press.turn_mode} : {})};
+    return {direction:press.direction,mode,...(press.analog && mode === "hold" ? {analog:press.analog} : {}),...(press.turn_mode ? {turn_mode:press.turn_mode} : {})};
   }
   /** Dispatch zero intent independently of a stalled motion acknowledgement. */
   private enqueueRelease(press: Press, token: number) {

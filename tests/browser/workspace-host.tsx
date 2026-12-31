@@ -1,3 +1,4 @@
+import "@/components/robot-pilot/robot-pilot.css";
 import {createContext,useContext,useState,type ReactNode,type ComponentProps} from "react";
 import type {RiderLanguage} from "../../web-next/lib/i18n";
 const Context=createContext<{language:RiderLanguage;setLanguage:(value:RiderLanguage)=>void}>({language:"pl",setLanguage:()=>{}});

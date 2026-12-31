@@ -33,6 +33,7 @@ const fixtures={
   workspace:"global-study-fixture.tsx",
 };
 const cases=[
+  {name:"pilot",fixture:"workspace",file:"pilot.js"},
   {name:"collision-geometry",fixture:"collision-geometry",file:"collision-geometry.js"},
   {name:"reference-corridor",fixture:"workspace",file:"reference-corridor.js"},
   {name:"in-place-turn",fixture:"in-place-turn",file:"in-place-turn.js"},

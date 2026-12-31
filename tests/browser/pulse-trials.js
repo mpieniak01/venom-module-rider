@@ -74,6 +74,7 @@ async page => {
   const scenarios=[];
   try{
     await page.setViewportSize({width:1366,height:768});await page.goto(base+'/rider');
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();
     await page.getByTestId('pulse-profile').waitFor();
     check(calls.length===0,'opening panel actuated');
     await page.getByTestId('pulse-context').fill('wood');
@@ -82,7 +83,7 @@ async page => {
     check(await page.getByTestId('operator-manual-speed').inputValue()==='0.6','A changed speed');
     check(await page.getByTestId('operator-linear_rate').inputValue()==='0.5','A changed ramps');
     check(calls.length===0,'selection wrote settings or started motion');
-    await page.getByRole('tab',{name:'Kalibracja',exact:true}).click();await page.getByRole('tab',{name:'Sterowanie',exact:true}).click();
+    await page.getByRole('button',{name:'Kalibracja',exact:true}).click();await page.getByRole('button',{name:'Automatyzacja',exact:true}).click();
     await page.getByTestId('pulse-profile').waitFor();check(await page.getByTestId('pulse-profile').inputValue()==='A','tab switch lost recipe');
     const aBefore=calls.length;await page.getByTestId('pulse-start').click();
     await wait(()=>trialStarts.length===1&&collections['1'.repeat(32)]?.state==='completed','A did not complete recording');
@@ -110,7 +111,7 @@ async page => {
     await wait(()=>!recordingPending&&collections['4'.repeat(32)]?.state==='completed','cancelled preparation left recording open');
     check(trialStarts.length===starts,'late recording started motion after STOP');delayRecording=false;
     scenarios.push('STOP during recording preparation prevents ARM and cleans up the new recording');
-    await page.getByRole('tab',{name:'Kalibracja',exact:true}).click();
+    await page.getByRole('button',{name:'Kalibracja',exact:true}).click();
     await page.getByTestId('study-session-A').selectOption('1'.repeat(32));await page.getByTestId('study-session-B').selectOption('2'.repeat(32));
     await page.getByTestId('pulse-series-comparison').waitFor();
     await wait(async()=>await page.getByTestId('pulse-series-A').count()===1&&await page.getByTestId('pulse-series-B').count()===1,'whole series comparison absent');
@@ -121,7 +122,7 @@ async page => {
     check((await page.getByTestId('pulse-group-match').innerText()).includes('Zgodne'),'same common settings reported different');
     await page.getByTestId('pulse-series-comparison').scrollIntoViewIfNeeded();await page.screenshot({path:'test-results/browser-regressions/pulse-series-comparison.png'});
     scenarios.push('existing archive comparison selects whole A/C series and renders counts, durations and common settings');
-    await page.getByRole('tab',{name:'Sterowanie',exact:true}).click();await page.getByTestId('pulse-profile').waitFor();await page.getByTestId('pulse-profile').scrollIntoViewIfNeeded();
+    await page.getByRole('button',{name:'Automatyzacja',exact:true}).click();await page.getByTestId('pulse-profile').waitFor();await page.getByTestId('pulse-profile').scrollIntoViewIfNeeded();
     check(await page.getByTestId('pulse-profile').locator('xpath=ancestor::details').count()===0,'profiles hidden in accordion');
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'laptop overflow');
     await page.screenshot({path:'test-results/browser-regressions/pulse-profiles-laptop.png'});await page.setViewportSize({width:390,height:844});

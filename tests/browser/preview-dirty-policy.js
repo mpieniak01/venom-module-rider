@@ -55,6 +55,7 @@ async page => {
   });
   try {
     await page.goto(base+"/rider");
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();
     const image=()=>page.locator('img[data-capture-key="revision-'+policy.revision+'"]');
     await image().waitFor({state:"visible"});
     previewError="vision_busy";

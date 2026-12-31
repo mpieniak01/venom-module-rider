@@ -1,0 +1,146 @@
+.root {
+  --r-button-small: 36px;
+  --r-button-large: 44px;
+  --r-radius: 10px;
+  --r-danger: #dd2344;
+  --r-accent: var(--primary, #00ff9d);
+  --r-border: var(--ui-border);
+  --r-muted: var(--text-secondary);
+  width: 100%;
+  min-width: 0;
+}
+.authority, .tools button, .expand, .settings > button:first-child {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 15px;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  color: var(--text-primary);
+  background: var(--button-secondary-bg);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.authority {
+  border: 0;
+  background: transparent;
+  padding: 0 4px;
+  min-height: 32px;
+  font-size: inherit;
+  color: inherit;
+}
+.tools button:disabled, .authority:disabled { opacity: .5; cursor: not-allowed; }
+.tools button[aria-pressed="true"], .root .height button.apply, .tools button:enabled:hover {
+  background: var(--primary-dim);
+  border-color: var(--r-accent);
+  color: var(--r-accent);
+}
+.tools button:nth-child(3) svg { color: #ff536a; }
+.tools .stop { background: var(--r-danger); color: white; }
+.camera { display: flex; flex-direction: column; min-height: 0; width: 100%; }
+.screen { aspect-ratio: 16/9; width: 100%; position: relative; overflow: hidden; background: #030b14; }
+.camera .screen [data-testid="camera-surface"] {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  aspect-ratio: auto;
+}
+.camera[data-expanded="true"] { position: fixed; inset: 0; z-index: 1500; background: var(--bg-base); }
+.camera[data-expanded="true"] .screen { flex: 1; min-height: 0; }
+.expand, .live, .error {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  background: #02101cd6;
+  color: white;
+  padding: 0 10px;
+}
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  left: 14px;
+  right: auto;
+  border-radius: 8px;
+  height: 30px;
+  font-size: 11px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.live::before { content:""; width: 7px; height: 7px; background: #43e69a; border-radius: 50%; }
+.error { top: auto; bottom: 10px; }
+.settings { position: absolute; z-index: 3; inset: 0; overflow: auto; padding: 12px; background: var(--bg-base); }
+.settings > div { flex-wrap: wrap; margin-block: 10px; }
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 72px;
+  padding: 8px 18px;
+}
+.tools button:nth-child(4) { margin-left: auto; padding: 0 10px; }
+.height { display: grid; width: 100%; align-items: center; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 10px; }
+.height strong { display: flex; align-items: center; gap: 8px; }
+.height output { font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.range { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.range input { min-width: 0; width: 100%; accent-color: var(--r-accent); min-height: 36px; }
+.root .range button { min-width: 36px; padding: 0; flex: 0 0 36px; }
+@container (max-width: 1080px) {
+  .tools { min-height: 54px; padding: 6px 8px; gap: 6px; }
+  .tools button { padding: 0 10px; gap: 5px; font-size: 12px; }
+  .tools button:first-child span, .apply span { display: none; }
+  .root .height button.apply { padding: 0; min-width: 36px; }
+}
+@media (max-width: 700px) {
+  .height { gap: 6px; }
+  .height strong { font-size: 12px; gap: 3px; }
+  .height output { font-size: 11px; }
+  .range { gap: 2px; }
+  .tools { justify-content: space-between; gap: 4px; }
+  .tools button { padding: 0 8px; }
+  .tools button:nth-child(4) { margin-left: 0; }
+  .authority { font-size: 11px; gap: 3px; }
+  .expand { top: 8px; right: 8px; }
+  .live { top: 8px; left: 8px; }
+}
+@media (max-width: 365px) {
+  .height strong svg, .tools button:nth-child(2) svg { display: none; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .tools { min-height: 44px; padding-block: 2px; }
+  .camera { height: 100%; }
+  .screen { flex: 1; min-height: 0; }
+}
+.screen [data-testid="simulation-preview"] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  padding: 8px;
+  font-size: 12px;
+}
+.screen [data-testid="simulation-preview"] svg { height: 100%; min-height: 0 !important; }
+/* Keep the advanced camera and d-pad stationary as the operator scrolls settings. */
+.root[data-section="control"] {
+  container: riderLayout / inline-size;
+  max-height: 100dvh;
+  overflow: auto;
+  overflow-anchor: none;
+}
+@media (min-height: 740px) {
+  @container riderLayout (min-width: 800px) {
+    .root[data-section="control"] .workspace {
+      display: flex;
+      flex-direction: column;
+      height: max(540px, calc(100dvh - 220px));
+      padding-bottom: 12px;
+    }
+  }
+}

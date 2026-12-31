@@ -138,13 +138,15 @@ async page => {
   try{
     policy.max_motion_ms=251;
     await page.goto(base+"/rider",{waitUntil:"domcontentloaded"});
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();
     await page.getByTestId("workspace-journey").click();
     await wait(async()=>(await page.getByTestId("command-reason").innerText()).includes("Podróż wymaga"),"acceptance guidance hides the actual motion-limit block");
     check(await page.getByTestId("journey-start").isDisabled(),"invalid motion limits enabled Start");
     check(calls.length===0,"displaying a hard block changed device state");
     scenarios.push("motion-limit block takes precedence over acceptance guidance");
     policy.max_motion_ms=250;
-    await page.reload({waitUntil:"domcontentloaded"});await page.getByTestId("workspace-journey").click();
+    await page.reload({waitUntil:"domcontentloaded"});
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();await page.getByTestId("workspace-journey").click();
     const start=page.getByTestId("journey-start"),accept=page.getByTestId("trial-accept");
     await wait(async()=>await page.getByTestId("prepare-navigation").isVisible(),"cold Prod does not expose preparation");
     check(!await start.isDisabled(),"explicit Start cannot prepare a cold journey");

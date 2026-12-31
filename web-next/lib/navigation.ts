@@ -76,6 +76,18 @@ export function navigationView(previous: RiderStatus, next: RiderStatus): RiderS
   return { ...previous, connection: next.connection, control: next.control, settings: next.settings, errors };
 }
 
+/** Analog holds cannot arm, take over a different panel or interrupt navigation. */
+export function analogSupported(status:RiderStatus|null) {
+  const modes = record(settingsOf(status).control_modes);
+  return modes.analog_hold_version === 1 && modes.in_place_turn_version === 1
+    && !!readHoldTiming(modes) && record(safetyOf(status).panel_control).version === 1;
+}
+export function analogAvailable(status:RiderStatus|null,panelId:string) {
+  const safety = safetyOf(status);
+  return analogSupported(status) && continuousAvailable(status,panelId) &&
+    safety.state === "ARMED" && safety.owner === "manual" && !!panelId &&
+    record(safety.panel_control).holder === panelId && !status?.errors.settings;
+}
 export function continuousAvailable(status: RiderStatus | null, panelId: string): boolean {
   return !status?.errors.control && safetyOf(status).stale !== true && navigationAvailable(status, panelId) && ["online", "degraded"].includes(status?.connection.status ?? "") && record(safetyOf(status).panel_control).version === 1;
 }

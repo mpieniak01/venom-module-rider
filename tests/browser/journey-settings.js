@@ -49,6 +49,7 @@ async page => {
   const scenarios=[];
   try{
     await page.setViewportSize({width:1366,height:768});await page.goto(base+"/rider");
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();
     await page.getByTestId("operator-tuning").waitFor();
     check(await page.getByTestId("operator-manual-speed").inputValue()==="0.6","current manual value changed");
     check(await page.getByTestId("operator-manual-duration").inputValue()==="250","current manual pulse changed");
@@ -66,8 +67,8 @@ async page => {
     check(!await page.getByTestId("settings-save").isDisabled(),"motion draft blocked model draft");
     check((await page.getByTestId("loop-start").innerText()).includes("Zastosuj"),"Start still hides unsaved draft");
     const baseline=calls.length;
-    await page.getByRole("tab",{name:"Kalibracja",exact:true}).click();
-    await page.getByRole("tab",{name:"Sterowanie",exact:true}).click();
+    await page.getByRole("button",{name:"Kalibracja",exact:true}).click();
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();
     await wait(async()=>await page.getByTestId("automatic-speed").inputValue()==="0.11","tab switch discarded speed");
     await page.getByTestId("tuning-tab-model").click();
     check(await page.getByTestId("tuning-residual_limit").inputValue()==="0.065","tab switch discarded model draft");
@@ -122,7 +123,7 @@ async page => {
     await page.getByTestId("automatic-speed").fill("0");
     await page.getByTestId("operator-linear_rate").fill("0.7");
     const calibrationStart=calls.length,navRevision=policy.revision,manualRevision=settings.revision;
-    await page.getByRole("tab",{name:"Kalibracja",exact:true}).click();
+    await page.getByRole("button",{name:"Kalibracja",exact:true}).click();
     check(await page.getByTestId("calibration-save").isEnabled(),"invalid unrelated navigation draft blocked manual save");
     await page.getByTestId("calibration-save").click();
     await wait(()=>settings.revision===manualRevision+1,"manual-only calibration save failed");
@@ -132,7 +133,7 @@ async page => {
     const ramp=page.getByRole('spinbutton',{name:/Przyspieszanie jazdy/});
     await ramp.fill('80');await ramp.fill('70');
     check(await page.getByTestId('calibration-save').isDisabled(),"unchanged non-null calibration draft can still be saved");
-    await page.getByRole("tab",{name:"Sterowanie",exact:true}).click();
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();
     check(await page.getByTestId("automatic-speed").inputValue()==='0',"manual save discarded unrelated navigation draft");
     await page.getByTestId("operator-discard").click();
     scenarios.push("calibration saves only manual settings despite invalid navigation draft, preserves it and disables unchanged save");

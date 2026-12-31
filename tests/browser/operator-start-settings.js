@@ -36,7 +36,8 @@ async page => {
     return json({});
   });
   try{
-    await page.goto(base+'/rider');await page.getByTestId('workspace-automatic').click();
+    await page.goto(base+'/rider');
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();await page.getByTestId('workspace-automatic').click();
     await wait(async()=>await page.getByTestId('loop-start').isEnabled(),'unchanged warm Start unavailable');
     await page.getByTestId('loop-start').click();
     await wait(()=>calls.length===1,'cancelled resume not requested');

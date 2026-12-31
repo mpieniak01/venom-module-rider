@@ -49,8 +49,37 @@ async page=>{
   return reply({});
  });
  {
-  await page.goto(origin+"/rider");await page.getByTestId("rider-environment").waitFor();
+  await page.goto(origin+"/rider");
+  await page.getByTestId("rider-environment").waitFor();
   await page.getByTestId("rider-environment").selectOption("demo");
+  await page.getByTestId("simulation-preview").waitFor();
+  check(await page.getByRole("button",{name:"Pilot",exact:true}).getAttribute("aria-pressed")==="true","Pilot not selected on entry");
+  for(const size of [{width:1440,height:1000},{width:390,height:844},{width:844,height:390}]){
+   await page.setViewportSize(size);
+   check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"pilot overflow at "+size.width);
+   check(await page.locator(".rp-stop").isVisible(),"pilot STOP unavailable");
+   const range=page.getByRole("slider",{name:"Wysokość zadana"});
+   check(await range.evaluate(input=>{
+    const row=input.parentElement.parentElement;
+    const label=row.querySelector("strong").getBoundingClientRect(),slider=input.getBoundingClientRect();
+    return slider.width>=48&&label.y<slider.bottom&&label.bottom>slider.y;
+   }),"height label and range must fit one row at "+size.width);
+   await range.press("End");
+   check(await range.inputValue()==="115","pilot height draft mismatch");
+   await page.getByRole("button",{name:"Powiększ podgląd",exact:true}).click();
+   const camera=page.locator('.rp-camera [data-expanded="true"]').first();
+   check(await camera.evaluate(el=>{
+    const stop=el.querySelector("button:last-child[class*='stop']");
+    if(!stop)return false;
+    const screen=el.getBoundingClientRect(),box=stop.getBoundingClientRect();
+    return screen.top===0&&screen.height===innerHeight&&box.right<=innerWidth&&box.bottom<=innerHeight&&
+      document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===stop;
+   }),"full-screen camera STOP obscured at "+size.width);
+   await page.getByRole("button",{name:"Zmniejsz podgląd",exact:true}).click();
+  }
+  check(calls.every(row=>row.path!=="/control"),"opening pilot or changing a draft issued a command");
+  await page.setViewportSize({width:1440,height:1000});
+  await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();
   await page.getByTestId("simulation-preview").waitFor();
   check(await page.getByTestId("rider-arm").count()===0,"redundant ARM remains");
   check(await page.getByTestId("rider-stop").count()===0,"duplicate header STOP remains");
@@ -98,12 +127,12 @@ async page=>{
     await page.waitForFunction(()=>!document.querySelector('[data-testid="figure-start"]').disabled);
     await page.getByTestId("figure-start").click();
     await Promise.race([entered,new Promise((_,reject)=>setTimeout(()=>reject(new Error("departure STOP missing")),3000))]);
-    await page.getByRole("tab",{name:"Pomiary"}).click();
+    await page.getByRole("button",{name:"Stan",exact:true}).click();
    }finally{release();}
    await page.waitForTimeout(250);
    check(!calls.some(row=>row.path==="/motion/figures/runs"),"leaving panel allowed a delayed figure start");
   }
-  await page.getByRole("tab",{name:"Sterowanie"}).click();
+  await page.getByRole("button",{name:"Automatyzacja"}).click();
   await page.getByTestId("figure-start").waitFor({state:"visible"});
   {
    let release,mark;const entered=new Promise(resolve=>{mark=resolve;}),wait=new Promise(resolve=>{release=resolve;});
@@ -113,13 +142,13 @@ async page=>{
     await page.getByTestId("figure-start").click();
     await Promise.race([entered,new Promise((_,reject)=>setTimeout(()=>reject(new Error("figure dispatch missing")),3000))]);
     const stopped=new Promise(resolve=>{escapeArrived=resolve;});
-    await page.getByRole("tab",{name:"Pomiary"}).click();
+    await page.getByRole("button",{name:"Stan",exact:true}).click();
     await Promise.race([stopped,new Promise((_,reject)=>setTimeout(()=>reject(new Error("leaving panel did not stop dispatched figure")),3000))]);
    }finally{release();}
    await page.waitForTimeout(250);
    check(calls.filter(row=>row.path==="/motion/figures/runs").length===1,"leaving panel renewed a cancelled figure");
   }
-  await page.getByRole("tab",{name:"Sterowanie"}).click();
+  await page.getByRole("button",{name:"Automatyzacja"}).click();
   const slider=page.getByTestId("operator-height");await slider.focus();await slider.press("End");await page.getByTestId("operator-height-apply").click();
   await page.waitForFunction(()=>document.querySelector('[data-testid="operator-height-value"]').textContent==="115");
   await page.waitForFunction(()=>!document.querySelector('[data-testid="operator-balance"]').disabled);

@@ -63,6 +63,7 @@ async page => {
   try{
     await page.setViewportSize({width:1440,height:1000});
     await page.goto(base+"/rider");
+    await page.getByRole("button",{name:"Automatyzacja",exact:true}).click();
     await page.getByTestId("workspace-journey").click();
     await page.getByTestId("workspace-settings-toggle").click();
     await page.getByTestId("journey-start").waitFor();

@@ -1,3 +1,5 @@
+import type { StudyRecording } from "../lib/use-study-recording";
+import { PilotCamera } from "./pilot-camera";
 import { VisionOverlay } from "@/lib/optional-modules/vision";
 import { VisionMode } from "@/lib/optional-modules/vision-mode";
 import {useImageReference,ImageReferenceControls,ImageReferenceOverlay} from "./image-reference";
@@ -27,14 +29,14 @@ const arrows: {direction:Direction;row:number;column:number;Icon:typeof ArrowUp;
   { direction: "left", row: 3, column: 1, Icon: RotateCcw, turnMode:"in_place" },
   { direction: "right", row: 3, column: 3, Icon: RotateCw, turnMode:"in_place" },
 ];
-type ManualArrowProps={client:RiderClient;t:Translator;language:string;compact:boolean;continuous:boolean;available:boolean;settings:JsonRecord;directions:JsonRecord;speedDescriptor:NumericDescriptor;arrow:(typeof arrows)[number];pointerDown:(direction:Direction,event:React.PointerEvent<HTMLButtonElement>,turnMode?:"in_place")=>void};
+type ManualArrowProps={pilot:boolean;client:RiderClient;t:Translator;language:string;compact:boolean;continuous:boolean;available:boolean;settings:JsonRecord;directions:JsonRecord;speedDescriptor:NumericDescriptor;arrow:(typeof arrows)[number];pointerDown:(direction:Direction,event:React.PointerEvent<HTMLButtonElement>,turnMode?:"in_place")=>void};
 /** Keep each direction's pointer and keyboard gesture ownership local to its button. */
-function ManualArrow({client,t,language,compact,continuous,available,settings,directions,speedDescriptor,arrow,pointerDown}:ManualArrowProps){
+function ManualArrow({pilot,client,t,language,compact,continuous,available,settings,directions,speedDescriptor,arrow,pointerDown}:ManualArrowProps){
   const {direction,row,column,Icon,turnMode}=arrow;
         const label=turnMode?t(direction==="left"?"turnInPlaceLeft":"turnInPlaceRight"):t(direction);
         const enabled=available&&(!turnMode||record(settings.control_modes).in_place_turn_version===1);
         const active = client.activeDirection === direction && (client.manualTurnMode??null)===(turnMode??null) && client.manualMode === (continuous ? "continuous" : "hold");
-        return <button type="button" aria-label={label} title={label} aria-pressed={active} disabled={!enabled} data-testid={turnMode?"rider-spin-"+direction:"rider-"+direction} className={`${styles.arrow} ${active ? styles.arrowActive : ""}`} style={{ gridRow: row, gridColumn: column }}
+        return <button type="button" aria-label={label} title={label} aria-pressed={active} disabled={!enabled} data-testid={turnMode?"rider-spin-"+direction:"rider-"+direction} className={pilot ? (turnMode ? "rp-key rp-turn" : "rp-key") : `${styles.arrow} ${active ? styles.arrowActive : ""}`} style={{ gridRow: row, gridColumn: column }}
           onPointerDown={event => pointerDown(direction, event, turnMode)}
           onPointerUp={event => { if (!continuous) client.hold.end(event.pointerId); }}
           onPointerCancel={event => { if (!continuous) client.hold.release(event.pointerId); }}
@@ -53,20 +55,22 @@ function ManualArrow({client,t,language,compact,continuous,available,settings,di
             if (!continuous && ["Enter", " "].includes(event.key)) { event.preventDefault(); client.hold.end(-1); }
           }}
           onBlur={() => client.hold.releasePointer()}>
-          <Icon size={compact ? 20 : 25} />{turnMode?<span className={styles.small}>{t("turnInPlace")}</span>:!compact && <span>{t(direction)}</span>}{!turnMode&&<span className={styles.small}>{displayValue(record(directions[direction]).speed, speedDescriptor, language)} {speedDescriptor.display_unit ?? ""}</span>}
+          <Icon size={pilot ? 24 : compact ? 20 : 25} />{!pilot && <>{turnMode?<span className={styles.small}>{t("turnInPlace")}</span>:!compact && <span>{t(direction)}</span>}{!turnMode&&<span className={styles.small}>{displayValue(record(directions[direction]).speed, speedDescriptor, language)} {speedDescriptor.display_unit ?? ""}</span>}</>}
         </button>;
 }
 /** Translate only the known safety state values used by the existing badges. */
-function safetyLabel(state:unknown):string {
+export function safetyLabel(state:unknown):string {
   if(state==="ARMED")return "armed";
   if(state==="ESTOP")return "estop";
   if(state==="DISARMED")return "disarmed";
   return "unknown";
 }
 /** Render separate legacy and in-place gestures using Pi-owned motion settings. */
-export function ManualPad({ client, t, language, compact = false, minimal = false, children, takeoverAction }: { client: RiderClient; t: Translator; language: string; compact?: boolean; minimal?: boolean; children?: ReactNode; takeoverAction?: ReactNode }) {
+export function ManualPad({ client, t, language, pilot = false, compact = false, minimal = false, children, takeoverAction }: { client: RiderClient; t: Translator; language: string; pilot?: boolean; compact?: boolean; minimal?: boolean; children?: ReactNode; takeoverAction?: ReactNode }) {
   const [mode, setMode] = useState<"pulse" | "continuous">("pulse");
   const helpId = useId();
+  const { hold } = client;
+  useEffect(() => () => hold.release(), [hold]);
   const safety = safetyOf(client.status);
   const settings = settingsOf(client.status);
   const directions = record(settings.directions);
@@ -87,21 +91,26 @@ export function ManualPad({ client, t, language, compact = false, minimal = fals
     setMode(next);
   };
   const feedback = manualFeedback(client.status, client.manualRequest, client.controlFresh);
-  const modeControl = <label className={styles.padMode}>
+  const modeControl = pilot ? <div className="rp-pad-mode" role="group" aria-label={t("manualDrivingMode")} data-testid="rider-manual-mode">
+      <button type="button" aria-pressed={!continuous} title={t("manualModePulseHint")}
+        onClick={() => chooseMode("pulse")}>{t("pulse")}</button>
+      <button type="button" aria-pressed={continuous} title={t("manualModeContinuousHint")}
+        onClick={() => chooseMode("continuous")}>{t("continuousPad")}</button>
+    </div> : <label className={styles.padMode}>
       <span>{t("manualDrivingMode")}</span>
       <Select value={mode} data-testid="rider-manual-mode" onChange={event => chooseMode(event.target.value as "pulse" | "continuous")}>
         <option value="pulse">{t("pulsePad")}</option>
         <option value="continuous">{t("continuousPad")}</option>
       </Select>
     </label>;
-  return <div className={styles.manualPad} data-testid="manual-pad" data-mode={mode}>
+  return <div className={pilot ? undefined : styles.manualPad} data-testid="manual-pad" data-mode={mode}>
     {!minimal && modeControl}
-    <div className={styles.pad} role="group" aria-label={t("manual")} aria-describedby={minimal ? undefined : helpId} data-mode={mode}>
-      {arrows.map(arrow => <ManualArrow key={arrow.direction+(arrow.turnMode??"")} client={client} t={t} language={language} compact={compact} continuous={continuous} available={available} settings={settings} directions={directions} speedDescriptor={speedDescriptor} arrow={arrow} pointerDown={pointerDown}/>)}
-      <button type="button" className={`${styles.padCenter} ${styles.padStop}`} style={{ gridRow: 2, gridColumn: 2 }} aria-label={t("stopMotors")} title={t("stopHint")} data-testid="rider-pad-stop" onClick={() => void client.stopManual().catch(() => undefined)}><CircleStop size={27} /><span>{t("stopShort")}</span></button>
+    <div className={pilot ? "rp-pad" : styles.pad} role="group" aria-label={t("manual")} aria-describedby={minimal ? undefined : helpId} data-mode={mode}>
+      {arrows.map(arrow => <ManualArrow pilot={pilot} key={arrow.direction+(arrow.turnMode??"")} client={client} t={t} language={language} compact={compact} continuous={continuous} available={available} settings={settings} directions={directions} speedDescriptor={speedDescriptor} arrow={arrow} pointerDown={pointerDown}/>)}
+      <button type="button" className={pilot ? "rp-brake" : `${styles.padCenter} ${styles.padStop}`} style={{ gridRow: 2, gridColumn: 2 }} aria-label={t("stopMotors")} title={t("stopHint")} data-testid="rider-pad-stop" onClick={() => void client.stopManual().catch(() => undefined)}><CircleStop size={27} /><span>{t("stopShort")}</span></button>
     </div>
     {minimal && modeControl}
-    <ManualPadFeedback client={client} t={t} minimal={minimal} continuous={continuous} safety={safety} feedback={feedback} helpId={helpId}>{children}</ManualPadFeedback>
+    {!pilot && <ManualPadFeedback client={client} t={t} minimal={minimal} continuous={continuous} safety={safety} feedback={feedback} helpId={helpId}>{children}</ManualPadFeedback>}
     {(takeoverAction !== undefined || safety.state === "ESTOP") && <div className={styles.manualSafetyAction}>
       {safety.state === "ESTOP"
         ? <Button data-testid="rider-clear-estop" disabled={!!client.busy} onClick={()=>void client.command({action:"clear_estop",operator_consent:true,operator_plan:t("clearStop")})}>{t("clearStop")}</Button>
@@ -293,7 +302,7 @@ function localPreviewDetails(selected:CameraStream,candidate:Frame|null,client:R
   return <p className={styles.small} data-testid="perception-local-preview">{t("perception.location.local")} · {candidate?client.pipeline.status?.active_profile?.local_engine.toUpperCase()??t("perception.runtime.unavailable"):t("perception.previewWaiting")}</p>;
 }
 /** Present the current camera candidate, decoded display and operator controls. */
-export function CameraPanel({ client, t, language, compact = false, showTools = true, onObservation, observationDisabled = false, editor }: { client: RiderClient; t: Translator; language: string; compact?: boolean; showTools?: boolean; onObservation?:()=>void; observationDisabled?:boolean; editor?:CorridorEditorProps }) {
+export function CameraPanel({ client, t, language, pilotRecording, compact = false, showTools = true, onObservation, observationDisabled = false, editor }: { client: RiderClient; t: Translator; language: string; compact?: boolean; showTools?: boolean; pilotRecording?: StudyRecording; onObservation?:()=>void; observationDisabled?:boolean; editor?:CorridorEditorProps }) {
   const [imageSize,setImageSize]=useState<[number,number]>([320,240]);
   const imageReference=useImageReference(client.currentSession());
   const [displayed,setDisplayed]=useState<Frame|null>(null);
@@ -365,12 +374,22 @@ export function CameraPanel({ client, t, language, compact = false, showTools = 
   const modelLabel=previewModelLabel(visible,client,t);
   const modelDetails = modelLabel + " · " + t(modelLabel.startsWith("depth-anything") ? "perception.geometryLegendShort" : "perception.semanticLegendShort");
   const streams=cameraStreams(client,compact);
-  return <Panel className={compact?styles.cameraEmbedded:""} title={t("camera")} hint={compact?undefined:t("cameraHint")} extra={cameraToolbar({client,t,compact,selected,modelDetails,modelLabel,streams,chooseStream,previewBusy,imageReference,imageSize,power,cameraOn,cameraButtonName,changePower,cameraButtonLabel})}>
-    {!editor&&<VisionMode source="rider" language={language} owner={power?.profile.analysis_location}
-      onChange={()=>{setManaged(true);setVisionEnabled(true);setVisionGeneration(value=>value+1);void client.pipeline.refresh()}}/>}
+  const toolbar = cameraToolbar({client,t,compact,selected,modelDetails,modelLabel,streams,chooseStream,previewBusy,imageReference,imageSize,power,cameraOn,cameraButtonName,changePower,cameraButtonLabel});
+  const vision = !editor && <VisionMode source="rider" language={language} owner={power?.profile.analysis_location}
+      onChange={()=>{setManaged(true);setVisionEnabled(true);setVisionGeneration(value=>value+1);void client.pipeline.refresh()}}/>;
+  const surface = <CameraSurface {...{visionEnabled,setVisionEnabled,visionGeneration,client,t,candidate,visible,notice,transitioning,selected,imageReference,imageSize,setImageSize,setDisplayed,editor,modelPreview,onObservation,observationDisabled}}/>;
+  if (pilotRecording) return <PilotCamera client={client} t={t} recording={pilotRecording}
+    surface={surface} live={!!(visible?.knownFreshness && !visible.stale && !notice)}
+    chooseStream={chooseStream} previewBusy={previewBusy} failure={previewFailure}
+    changePower={changePower} cameraOn={cameraOn}>
+    {toolbar}{vision}
+    <CameraDetails client={client} t={t} language={language}/>
+  </PilotCamera>;
+  return <Panel className={compact?styles.cameraEmbedded:""} title={t("camera")} hint={compact?undefined:t("cameraHint")} extra={toolbar}>
+    {vision}
     {!compact&&cameraResultMetadata(visible,sourceIdentity,selected,t)}
     {localPreviewDetails(selected,candidate,client,t)}
-    <CameraSurface {...{visionEnabled,setVisionEnabled,visionGeneration,client,t,candidate,visible,notice,transitioning,selected,imageReference,imageSize,setImageSize,setDisplayed,editor,modelPreview,onObservation,observationDisabled}}/>
+    {surface}
     {previewFailure&&<p role="alert" className={styles.hint}>{t(previewFailure)}</p>}
     {editor&&<p className={styles.hint} data-testid="sector-draft-hint">{t("sectorDraftHint")}</p>}
     {(selected === "venom"||compact) && <VisionSectors frame={selected === "venom" ? visible : null} t={t} compact={compact} concealed={compact&&selected!=="venom"}/>}
