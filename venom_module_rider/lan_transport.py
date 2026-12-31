@@ -39,12 +39,13 @@ async def resolve_address(host: str, port: int) -> tuple[str, ...]:
             continue
         # The URL-based pin does not carry sockaddr scope safely. Never drop
         # the interface and accidentally dial a different link-local peer.
-        if "%" in endpoint[0] or (
-            family == socket.AF_INET6 and len(endpoint) > 3 and endpoint[3]
-        ):
+        host_address = endpoint[0]
+        if not isinstance(host_address, str) or "%" in host_address:
+            continue
+        if family == socket.AF_INET6 and len(endpoint) > 3 and endpoint[3]:
             continue
         try:
-            address = ipaddress.ip_address(endpoint[0])
+            address = ipaddress.ip_address(host_address)
         except ValueError:
             continue
         if (family == socket.AF_INET) != (address.version == 4):
@@ -357,12 +358,12 @@ class LanConnection:
             await self.fail(generation, error.code, owner=asyncio.current_task())
             raise error from exc
 
-    def check(self, generation):
-        if self.closed or self.current is not generation:
+    def check(self, generation: Generation | None):
+        if self.closed or generation is None or self.current is not generation:
             raise RiderError("stale_transport_generation", 409)
 
-    async def fail(self, generation, error, *, owner=None):
-        if self.current is not generation:
+    async def fail(self, generation: Generation | None, error, *, owner=None):
+        if generation is None or self.current is not generation:
             return
         self.current = None
         self.revision += 1

@@ -265,7 +265,7 @@ class RiderConversation:
             self._drop(scope)
             raise
 
-    def _drop(self, scope):
+    def _drop(self, scope: Scope) -> None:
         if self.scopes.get(scope.context.task_id) is scope:
             self.scopes.pop(scope.context.task_id)
             self.retired[scope.context.task_id] = scope.context

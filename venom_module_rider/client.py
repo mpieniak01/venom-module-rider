@@ -297,11 +297,12 @@ class PiClient:
             and time.monotonic() < self._media_valid_until
         )
 
-    def _log_lan_json_failure(self, path, method, generation, error):
+    def _log_lan_json_failure(self, path, method, generation: Generation | None, error):
         # One primary failure per generation; pool teardown may cause several
         # secondary errors. Never log URL, query, exception text, body or headers.
         if (
             self.lan is None
+            or generation is None
             or self.lan.current is not generation
             or self._reported_lan_failure_generation == generation.number
         ):

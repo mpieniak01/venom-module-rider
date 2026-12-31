@@ -318,7 +318,10 @@ async def test_default_resolver_only_looks_up_configured_name(monkeypatch):
 
     async def lookup(host, port, **kwargs):
         seen.append((host, port, kwargs))
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.7", port))]
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (123, port)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.7", port)),
+        ]
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", lookup)
     assert await resolve_address("rider.test", 8080) == ("192.0.2.7",)
@@ -330,6 +333,25 @@ async def test_default_resolver_only_looks_up_configured_name(monkeypatch):
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", empty)
     with pytest.raises(socket.gaierror):
         await resolve_address("rider.test", 8080)
+
+
+async def test_missing_generation_is_stale_and_failure_cleanup_is_a_noop(caplog):
+    def unexpected_request(request):
+        pytest.fail(f"unexpected request: {request.method}")
+
+    client = PiClient(DEVICE, transport=httpx.MockTransport(unexpected_request))
+    try:
+        lan = client.lan
+        assert lan.current is None
+        revision = lan.revision
+        with pytest.raises(RiderError, match="stale_transport_generation"):
+            lan.check(None)
+        await lan.fail(None, "fixture_error")
+        client._log_lan_json_failure("/state", "GET", None, RuntimeError())
+        assert lan.current is None and lan.revision == revision
+        assert not caplog.records
+    finally:
+        await client.close()
 
 
 async def test_refresh_coalesces_reresolves_and_never_invokes_ssh_or_changes_selection(

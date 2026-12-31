@@ -51,6 +51,7 @@ class SamplesRegistry:
         self.closed = False
         self.session_requests: dict[str, str] = {}
         self.active: set[str] = set()
+        self.device_modes: dict[str, str] = {}
         self.writer_owners: set[str] = set()
         self.closing: set[str] = set()
         self.sequences: dict[str, dict] = {}

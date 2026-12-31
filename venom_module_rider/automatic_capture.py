@@ -7,6 +7,7 @@ import io
 import math
 import uuid
 from functools import partial
+from typing import Any
 
 from PIL import Image, ImageStat
 
@@ -34,8 +35,8 @@ class AutomaticCapture:
     def __init__(self, registry):
         self.registry = registry
         self.store = EventsStore(registry.store)
-        self.current = None
-        self.last = None
+        self.current: dict[str, Any] | None = None
+        self.last: dict[str, Any] | None = None
         self.generation = 0
         self.pending = False
         self.transitions = asyncio.Lock()
@@ -129,7 +130,7 @@ class AutomaticCapture:
                 if self.current is None:
                     await self.registry.release_writer("automatic")
 
-    def _timer(self, row):
+    def _timer(self, row: dict[str, Any]) -> None:
         if self.current is not row:
             return
         now = self.registry.frames.clock()
@@ -158,7 +159,7 @@ class AutomaticCapture:
             # awaits this same ordered marker before reporting completion.
             self._track(self._finish(row))
 
-    async def _finish(self, row):
+    async def _finish(self, row: dict[str, Any]) -> None:
         async with self.transitions:
             try:
                 await asyncio.wrap_future(
@@ -258,7 +259,7 @@ class AutomaticCapture:
             if selector.stopped:
                 self.invalidate(selector.stopped)
 
-    def _process(self, row, frame, received, expires):
+    def _process(self, row: dict[str, Any], frame, received, expires) -> None:
         try:
             if self.current is not row:
                 return
