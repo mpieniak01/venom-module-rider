@@ -62,6 +62,7 @@
   color: white;
   padding: 0 10px;
 }
+.expand { top: auto; right: auto; bottom: 14px; left: 14px; }
 .live {
   display: inline-flex;
   align-items: center;
@@ -108,7 +109,7 @@
   .tools button { padding: 0 8px; }
   .tools button:nth-child(4) { margin-left: 0; }
   .authority { font-size: 11px; gap: 3px; }
-  .expand { top: 8px; right: 8px; }
+  .expand { bottom: 8px; left: 8px; }
   .live { top: 8px; left: 8px; }
 }
 @media (max-width: 365px) {

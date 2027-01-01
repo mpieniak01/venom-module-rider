@@ -13,6 +13,7 @@ const sensors = () => ({ battery: sample(.62, "ratio"), roll: sample(2.5, "sdk_r
 test("compact telemetry converts battery ratio and retains raw SDK axes without wrapping", () => {
   const result = operatorTelemetry(status(sensors()));
   assert.equal(result.battery.value, 62);
+  assert.equal(result.battery.lastValue, 62);
   assert.deepEqual(result.axes.map(axis => axis.value), [2.5, -43.8, -925.9]);
   assert.equal(result.unit, "sdk_raw");
   assert.equal(result.quality, "fresh");
@@ -32,6 +33,7 @@ test("expired sensor timestamps override a retained ready flag", () => {
   const result = operatorTelemetry(input);
   assert.equal(result.quality, "stale");
   assert.equal(result.battery.value, null);
+  assert.equal(result.battery.lastValue, 62);
   assert.ok(result.axes.every(axis => axis.value === null));
 });
 test("explicit stale, offline, unready and unknown samples are not current measurements", () => {
@@ -61,4 +63,20 @@ test("legacy age and observation envelopes use the same Pi freshness rules", () 
     battery: { value: .5, unit: "ratio", ready: true, age_s: 4, max_age_s: 2.5 }
   } } } } } } };
   assert.equal(operatorTelemetry(input).battery.quality, "stale");
+});
+test("pilot battery keeps a validated last reading only when freshness is known", () => {
+  for (const [flags, quality, expected] of [
+    [{ stale: true }, "stale", 48],
+    [{ offline: true }, "stale", 48],
+    [{ ready: undefined }, "unknown", null],
+    [{ value: null }, "missing", null],
+    [{ value: 1.01, stale: true }, "missing", null],
+    [{ value: 0, stale: true }, "stale", 0],
+  ] as const) {
+    const { battery } = operatorTelemetry(status({ battery: { ...sample(.48, "ratio"), ...flags } }));
+    assert.equal(battery.quality, quality);
+    assert.equal(battery.value, null);
+    assert.equal(battery.lastValue, expected);
+  }
+  assert.equal(operatorTelemetry(null).battery.lastValue, null);
 });

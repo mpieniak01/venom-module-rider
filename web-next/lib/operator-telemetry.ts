@@ -1,6 +1,6 @@
 import { data, finite, record, sensorRows, str, timestampMs, type JsonRecord, type RiderStatus } from "./model";
 
-export type OperatorSample = { value: number | null; unit: string; quality: "fresh" | "stale" | "missing" | "unknown" };
+export type OperatorSample = { value: number | null; lastValue: number | null; unit: string; quality: "fresh" | "stale" | "missing" | "unknown" };
 /** Normalize ratio telemetry only after confirming a finite measured value. */
 function normalizedSampleValue(raw:unknown,ratio:boolean):number|null {
   if(!finite(raw))return null;
@@ -35,9 +35,13 @@ export function operatorTelemetry(status: RiderStatus | null) {
     const percent = name === "battery" && ["%", "percent", "pct"].includes(unit);
     const value = normalizedSampleValue(raw,ratio);
     if (value === null || name === "battery" && (!ratio && !percent || value < 0 || value > 100))
-      return { value: null, unit: name === "battery" ? "%" : unit, quality: "missing" };
+      return { value: null, lastValue: null, unit: name === "battery" ? "%" : unit, quality: "missing" };
     const quality=sampleQuality(sample,connected,now);
-    return { value: quality === "fresh" ? value : null, unit: ratio || percent ? "%" : unit, quality };
+    return {
+      value: quality === "fresh" ? value : null,
+      lastValue: quality === "unknown" ? null : value,
+      unit: ratio || percent ? "%" : unit, quality,
+    };
   };
   const battery = read("battery"), axes = ["roll", "pitch", "yaw"].map(read);
   const all = [battery, ...axes];
