@@ -577,6 +577,23 @@ a depth-array/PNG pair for every frame. The browser composites each saved layer
 with the hash-matched source only while inspecting it. Storage and execution limits
 produce an explicit incomplete/failed run, never silent truncation.
 
+### Archived spatial observations
+
+`venom_module_rider.mobile_evidence` exposes read-only adapters for existing
+archives. `read_frame_timeline(path, frames_root=...)` reads an exported video
+timeline and optionally verifies the indexed JPEG bytes in a trusted frame
+directory. `read_camera_reference(path)` and `read_pair_window(path)` verify
+reference and paired-window frame files. `read_session_evidence(path)` reads the
+IMU and executor evidence retained in a sample-session export.
+
+Each adapter returns an archive SHA-256, observation records, matching provenance
+records and an issue summary. Native camera capture time, relative video timeline,
+host receipt time and telemetry source time carry distinct clock identifiers.
+Only image bytes with a matching size, matching SHA-256 and JPEG boundary
+markers contribute an image SHA-256. The resulting observations
+remain partial until additional clock alignment and pose evidence are available.
+These readers neither connect to hardware nor grant motion authority.
+
 ## Stored session analysis
 
 The sample library can explicitly analyse stored originals with retained DA2 or DA3 Small profiles, compare immutable runs and export reports while the Pi is disconnected. See [the analysis contract](docs/ANALYSIS_V1.md). Collection and analysis are separate steps; offline results never grant movement permission.
