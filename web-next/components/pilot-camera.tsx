@@ -9,13 +9,13 @@ import styles from "../pilot.module.css";
 
 type PilotCameraProps = {
   client: RiderClient; t: Translator; recording: StudyRecording;
-  surface: ReactNode; live: boolean; children: ReactNode;
+  surface: ReactNode; batteryOverlay?: ReactNode; live: boolean; children: ReactNode;
   chooseStream: (stream: RiderClient["cameraStream"]) => Promise<void>;
   changePower: () => Promise<void>; cameraOn: boolean; previewBusy: boolean; failure: string;
 };
 
 /** Pilot uses the same decoded frame, controls and recording session as the advanced workspace. */
-export function PilotCamera({ client, t, surface, live, children, recording, chooseStream,
+export function PilotCamera({ client, t, surface, batteryOverlay, live, children, recording, chooseStream,
   changePower, cameraOn, previewBusy, failure }: PilotCameraProps) {
   const [expanded, setExpanded] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -45,6 +45,7 @@ export function PilotCamera({ client, t, surface, live, children, recording, cho
   return <div className={styles.camera} data-expanded={expanded}>
     <div className={styles.screen}>
       {simulated ? <SimulationPreview status={client.status} t={t}/> : surface}
+      {batteryOverlay}
       {!simulated && live && <strong className={styles.live}>{t("pilot.live")}</strong>}
       <button type="button" className={styles.expand} aria-label={expandLabel} title={expandLabel}
         onClick={() => setExpanded(!expanded)} disabled={!!client.activeDirection}>

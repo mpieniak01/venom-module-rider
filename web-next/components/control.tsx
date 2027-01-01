@@ -302,7 +302,7 @@ function localPreviewDetails(selected:CameraStream,candidate:Frame|null,client:R
   return <p className={styles.small} data-testid="perception-local-preview">{t("perception.location.local")} · {candidate?client.pipeline.status?.active_profile?.local_engine.toUpperCase()??t("perception.runtime.unavailable"):t("perception.previewWaiting")}</p>;
 }
 /** Present the current camera candidate, decoded display and operator controls. */
-export function CameraPanel({ client, t, language, pilotRecording, compact = false, showTools = true, onObservation, observationDisabled = false, editor }: { client: RiderClient; t: Translator; language: string; compact?: boolean; showTools?: boolean; pilotRecording?: StudyRecording; onObservation?:()=>void; observationDisabled?:boolean; editor?:CorridorEditorProps }) {
+export function CameraPanel({ client, t, language, pilotRecording, batteryOverlay, compact = false, showTools = true, onObservation, observationDisabled = false, editor }: { client: RiderClient; t: Translator; language: string; compact?: boolean; showTools?: boolean; pilotRecording?: StudyRecording; batteryOverlay?: ReactNode; onObservation?:()=>void; observationDisabled?:boolean; editor?:CorridorEditorProps }) {
   const [imageSize,setImageSize]=useState<[number,number]>([320,240]);
   const imageReference=useImageReference(client.currentSession());
   const [displayed,setDisplayed]=useState<Frame|null>(null);
@@ -379,7 +379,7 @@ export function CameraPanel({ client, t, language, pilotRecording, compact = fal
       onChange={()=>{setManaged(true);setVisionEnabled(true);setVisionGeneration(value=>value+1);void client.pipeline.refresh()}}/>;
   const surface = <CameraSurface {...{visionEnabled,setVisionEnabled,visionGeneration,client,t,candidate,visible,notice,transitioning,selected,imageReference,imageSize,setImageSize,setDisplayed,editor,modelPreview,onObservation,observationDisabled}}/>;
   if (pilotRecording) return <PilotCamera client={client} t={t} recording={pilotRecording}
-    surface={surface} live={!!(visible?.knownFreshness && !visible.stale && !notice)}
+    surface={surface} batteryOverlay={batteryOverlay} live={!!(visible?.knownFreshness && !visible.stale && !notice)}
     chooseStream={chooseStream} previewBusy={previewBusy} failure={previewFailure}
     changePower={changePower} cameraOn={cameraOn}>
     {toolbar}{vision}

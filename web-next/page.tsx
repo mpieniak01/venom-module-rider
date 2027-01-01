@@ -109,22 +109,24 @@ export default function RiderPage() {
   const error = client.notice?.tone === "error" || connection?.status === "offline";
   const recordingStatus = !onPilot || recording.capture.error || recording.capture.session?.state === "collecting";
   const showMessages = active !== "control" && (!onPilot || error);
+  const { battery } = operatorTelemetry(client.status);
   const hint = analogSupported(client.status) ? (client.canMove ? "pilot.busy" : "pilot.manual") : "pilot.unsupported";
   return <div className={pilot.root} data-testid="rider-page" data-section={active} data-theme={theme}>
     <OperatorTuningProvider key={connection?.device_id ?? "unconfigured"}>
       <RobotPilot title="Rider-Pi" connected={client.canMutate}
         device={<RiderDevice client={client} t={t}/>}
-        battery={operatorTelemetry(client.status).battery.value}
+        battery={battery.lastValue} batteryStatus={{ stale: battery.quality === "stale" }}
         status={onPilot ? <PilotAuthority client={client} t={t}/> : <span>{t(safetyLabel(safetyOf(client.status).state))}</span>}
         headerActions={<button type="button" data-testid="rider-refresh" aria-label={t("refresh")}
           title={t(client.refreshing ? "connectionRefreshing" : "connectionRefreshHint")} aria-busy={client.refreshing}
           onClick={() => void client.refresh()} disabled={client.loading || !!client.busy}><RefreshCw size={16}/></button>}
         tabs={tabs.map(({ id, label, Icon }) => ({ id, label: t(label), icon: <Icon size={16}/> }))}
         activeTab={active} onTab={changeTab}
-        camera={onPilot && <CameraPanel key={connection?.session} client={client} t={t} language={language} compact pilotRecording={recording}/>}
+        camera={batteryOverlay => onPilot && <CameraPanel key={connection?.session} client={client} t={t} language={language} compact pilotRecording={recording} batteryOverlay={batteryOverlay}/>}
         joystickEnabled={onPilot && client.canStick}
         joystickHint={t(!connection?.configured ? "unconfigured" : hint)}
         onStick={stick} moving={!!client.activeDirection} onStop={stop}
+        arrowsHaveStop
         arrows={onPilot && <ManualPad key={connection?.session} client={client} t={t} language={language} pilot minimal compact/>}
         adjustment={<PilotHeight key={connection?.session + ":" + scalarText(settingsOf(client.status).revision)}
           client={client} t={t} language={language}/>}
