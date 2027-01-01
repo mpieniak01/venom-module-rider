@@ -289,3 +289,28 @@ def test_matching_digest_does_not_make_non_image_evidence(tmp_path):
     path = archive(tmp_path, [row])
     with pytest.raises(ValueError, match="mobile_image_not_jpeg"):
         read_frame_timeline(path, frames_root=tmp_path)
+
+
+@pytest.mark.parametrize("kind", ["timeline", "reference", "pair"])
+@pytest.mark.parametrize("size", [None, 33])
+def test_declared_image_size_must_match(tmp_path, kind, size):
+    root = tmp_path / "window_01"
+    info = image(root)
+    row = {**info, "bytes": size}
+    with pytest.raises(
+        ValueError, match="mobile_(evidence_sequence|image_hash_mismatch)"
+    ):
+        if kind == "timeline":
+            path = archive(root, [{**timeline_row(info), "bytes": size}])
+            read_frame_timeline(path, frames_root=root)
+        elif kind == "reference":
+            read_camera_reference(archive(root, {"samples": [native_sample(row)]}))
+        else:
+            read_pair_window(archive(root, {"frames": {"rider": [pair_row(row)]}}))
+
+
+def test_timeline_accepts_matching_declared_size(tmp_path):
+    info = image(tmp_path)
+    row = {**timeline_row(info), "bytes": info["bytes"]}
+    report = read_frame_timeline(archive(tmp_path, [row]), frames_root=tmp_path)
+    assert report["verified_image_count"] == 1

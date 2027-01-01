@@ -21,6 +21,7 @@ from .stream_contract import SourceDescription
 
 MAX_FRAMES = 10_000
 MAX_IMAGE_BYTES = 16 * 1024**2
+_MISSING_SIZE = object()
 
 
 def _read_archive(path: Path) -> tuple[Any, str]:
@@ -84,10 +85,12 @@ def _clock(scope: str, *parts: Any) -> str:
     return f"rider-{scope}-{identity}"
 
 
-def _verified_image(root: Path, filename: str, sha: str, size: Any = None) -> str:
+def _verified_image(
+    root: Path, filename: str, sha: str, size: Any = _MISSING_SIZE
+) -> str:
     path: Path = SampleArchive.safe_file(root, filename)
     data = _read_regular_file(path, MAX_IMAGE_BYTES, "mobile_image_unreadable")
-    if (size is not None and _sequence(size) != len(data)) or hashlib.sha256(
+    if (size is not _MISSING_SIZE and _sequence(size) != len(data)) or hashlib.sha256(
         data
     ).hexdigest() != sha:
         raise ValueError("mobile_image_hash_mismatch")
@@ -177,7 +180,10 @@ def read_frame_timeline(
             if not isinstance(filename, str):
                 raise ValueError("mobile_image_filename")
             image["image_sha256"] = _verified_image(
-                Path(frames_root), PurePosixPath(filename).name, sha
+                Path(frames_root),
+                PurePosixPath(filename).name,
+                sha,
+                row.get("bytes", _MISSING_SIZE),
             )
         else:
             issues["image_bytes_unverified"] += 1

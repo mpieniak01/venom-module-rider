@@ -589,8 +589,10 @@ IMU and executor evidence retained in a sample-session export.
 Each adapter returns an archive SHA-256, observation records, matching provenance
 records and an issue summary. Native camera capture time, relative video timeline,
 host receipt time and telemetry source time carry distinct clock identifiers.
-Only image bytes with a matching size, matching SHA-256 and JPEG boundary
-markers contribute an image SHA-256. The resulting observations
+Only image bytes with a matching SHA-256 and JPEG boundary markers contribute
+an image SHA-256. The declared byte count must also match for camera references,
+paired windows and timelines that supply it. Older timelines without a byte
+count can still be verified against their SHA-256. The resulting observations
 remain partial until additional clock alignment and pose evidence are available.
 These readers neither connect to hardware nor grant motion authority.
 
