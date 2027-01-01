@@ -101,9 +101,9 @@ async page => {
       await page.getByTestId("rider-clear-estop").waitFor({state:"visible"});
       await same(initial,"estop transition "+viewport.width);
       await sameCamera("estop transition");
-      estop=false;
       const messageBox=await page.getByTestId("workspace-messages").boundingBox();
       check(messageBox&&messageBox.y>=cameraPanel.y+cameraPanel.height-1,"messages must be below the camera");
+      estop=false;
       motionActive=false;
       await wait(async()=>!(await page.getByTestId("takeover-manual").count())&&!(await page.getByTestId("rider-clear-estop").count()),"disarmed state not applied");
       await same(initial,"notice cleared "+viewport.width);

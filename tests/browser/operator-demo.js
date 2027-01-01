@@ -57,7 +57,7 @@ async page=>{
   for(const size of [{width:1440,height:1000},{width:390,height:844},{width:844,height:390}]){
    await page.setViewportSize(size);
    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"pilot overflow at "+size.width);
-   check(await page.locator(".rp-stop").isVisible(),"pilot STOP unavailable");
+   check(await page.locator(".rp-joy .rp-center").isVisible(),"joystick centre STOP unavailable");
    const range=page.getByRole("slider",{name:"Wysokość zadana"});
    check(await range.evaluate(input=>{
     const row=input.parentElement.parentElement;
