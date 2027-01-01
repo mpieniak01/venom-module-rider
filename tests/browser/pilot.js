@@ -50,7 +50,9 @@ async page => {
   const checkBattery = async (state, text) => {
     await page.waitForFunction(({state, text}) => {
       const indicator = document.querySelector(".rp-camera .rp-power-overlay");
-      return indicator?.getAttribute("data-battery-state") === state && indicator.textContent.includes(text);
+      const actual = indicator?.textContent ?? "";
+      return indicator?.getAttribute("data-battery-state") === state &&
+        (actual === text || actual.startsWith(`${text} ·`));
     }, {state, text});
   };
   await checkBattery("fresh", "62%");
